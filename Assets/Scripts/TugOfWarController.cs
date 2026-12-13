@@ -112,9 +112,27 @@ public class TugOfWarController : MonoBehaviour
     private string playerAName = "Player A";
     private string playerBName = "Player B";
 
+    /// <summary>True when this scene has the networked game (NetworkTugOfWar) on the same object.</summary>
+    private bool networkedScene;
+
+    private void Awake()
+    {
+        // In a networked scene the old single-player test match must NEVER run: on the joining PC it
+        // ran for a moment after each scene load (before the network took over), decided "Player A fell
+        // into the pond" and moved the players' spots - so Player B was then placed in the pond.
+        networkedScene = GetComponent<NetworkTugOfWar>() != null;
+        if (networkedScene) externalControl = true;
+
+        // Record where Player A and B stand IMMEDIATELY when the scene loads. After a game switch the
+        // network can send the match state before Start() runs; moving the players then used the
+        // not-yet-recorded positions (0,0,0) - the middle of the pond - and that wrong spot was even
+        // recorded afterwards. So one player ended up in the pond after switching games.
+        SaveStartingState();
+    }
+
     private void Start()
     {
-        SaveStartingState();
+        if (!startingStateSaved) SaveStartingState(); // already done in Awake
         InitializeControllerPositions();
 
         gameStarted = startGameOnAwake;
@@ -178,8 +196,9 @@ public class TugOfWarController : MonoBehaviour
 
     private void Update()
     {
-        // In a network session, NetworkTugOfWar drives the match instead.
-        if (externalControl)
+        // In a network session (or any networked scene, even before connecting or after disconnecting),
+        // NetworkTugOfWar drives the match instead.
+        if (externalControl || networkedScene)
             return;
 
         if (!gameStarted || gameOver)
@@ -318,21 +337,28 @@ public class TugOfWarController : MonoBehaviour
     }
 
     /// <summary>
-    /// The local player's pull strength this frame, using BOTH of this
-    /// player's hands (the stronger pull counts). Used in network sessions,
-    /// where each PC controls only its own side.
-    /// </summary>
-    /// <summary>
-    /// True while this PC's player is holding the rope (grip on either controller).
-    /// In keyboard testing there are no controllers, so the rope counts as held.
+    /// True while this PC's player is holding the rope with BOTH hands (grip on both controllers).
+    /// Study rule: the rope is a two-handed object. In keyboard testing the rope counts as held.
     /// </summary>
     public bool IsLocalGripHeld()
     {
-        if (keyboardTesting)
-            return true;
-        return IsGripHeld(XRNode.LeftHand) || IsGripHeld(XRNode.RightHand);
+        GetLocalGrips(out bool left, out bool right);
+        return left && right;
     }
 
+    /// <summary>Grip state of each of this PC's controllers (both true in keyboard testing).</summary>
+    public void GetLocalGrips(out bool left, out bool right)
+    {
+        if (keyboardTesting) { left = right = true; return; }
+        left = IsGripHeld(XRNode.LeftHand);
+        right = IsGripHeld(XRNode.RightHand);
+    }
+
+    /// <summary>
+    /// The local player's pull strength this frame. Used in network sessions, where each PC
+    /// controls only its own side. Two-handed: the pull is the AVERAGE of both hands, so pulling
+    /// with both hands together gives full strength and pulling with one hand only gives half.
+    /// </summary>
     public float ReadLocalPlayerInput(bool isSideA)
     {
         float strength = isSideA ? playerAStrength : playerBStrength;
@@ -357,13 +383,12 @@ public class TugOfWarController : MonoBehaviour
 
         Vector3 pullDir = GetLocalPlayerPullDirection(isSideA);
 
-        float best = 0f;
-        if (IsGripHeld(XRNode.LeftHand))
-            best = Mathf.Max(best, Vector3.Dot(velocityLeft, pullDir));
-        if (IsGripHeld(XRNode.RightHand))
-            best = Mathf.Max(best, Vector3.Dot(velocityRight, pullDir));
+        // Each hand counts only while its grip is held and only when it moves back (no negative pull).
+        float left = IsGripHeld(XRNode.LeftHand) ? Mathf.Max(0f, Vector3.Dot(velocityLeft, pullDir)) : 0f;
+        float right = IsGripHeld(XRNode.RightHand) ? Mathf.Max(0f, Vector3.Dot(velocityRight, pullDir)) : 0f;
+        float pull = (left + right) * 0.5f;
 
-        return best > deadZone ? best * pullSensitivity * strength : 0f;
+        return pull > deadZone ? pull * pullSensitivity * strength : 0f;
     }
 
     private Vector3 GetLocalPlayerPullDirection(bool isSideA)
@@ -388,6 +413,7 @@ public class TugOfWarController : MonoBehaviour
     // This is also the one value that will be synced over the network later.
     private void ApplyMatchProgress()
     {
+        if (!startingStateSaved) SaveStartingState(); // never move players from unrecorded (0,0,0) positions
         Vector3 shift = -pullAxis * matchProgress;
 
         if (playerA != null)

@@ -1,3 +1,4 @@
+using TMPro;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -25,13 +26,41 @@ public class NetworkTugOfWar : NetworkBehaviour
              "Letting go during the countdown cancels it.")]
     public bool requireBothHoldingToStart = true;
 
+    [Header("Round length (the SAME in every study condition)")]
+    [Tooltip("Seconds per round, counted from 'PULL!'. Tug-of-war: when time runs out, whoever is behind loses " +
+             "(nearly even = draw). Cooperative: the team runs out of time. Race: whoever got further wins. 0 = no limit.")]
+    public float roundTimeLimit = 30f;
+    [Tooltip("Tug-of-war time-out: a lead smaller than this (metres) counts as a draw.")]
+    public float drawMargin = 0.05f;
+    [Tooltip("Show a wooden garden sign with the time left (same in every condition).")]
+    public bool showRoundClock = true;
+    [Tooltip("Optional: drag an empty object here to put the sign exactly there (its blue arrow = the side players read). " +
+             "Empty = placed automatically: tug-of-war in the pond halfway between the players, chest games on the far bank.")]
+    public Transform clockAnchor;
+    [Tooltip("Extra nudge for the automatic position (metres, world space).")]
+    public Vector3 clockOffset = Vector3.zero;
+    [Tooltip("Height of the middle of the sign board above the players' ground (metres).")]
+    public float clockHeight = 2.0f;
+    [Tooltip("Size of the clock text (about 0.1 m per unit). 4.5 fits \"TIME LEFT / 0:30\" on the 1.6 m board.")]
+    public float clockFontSize = 4.5f;
+
+    private TextMeshPro[] clockFaces;
+
     [Tooltip("Seconds after a match ends before both players are put back on their spots.")]
     public float resultSeconds = 3.5f;
     [Tooltip("Show the old Play Again button. Off = the next match starts when both grab the rope again.")]
     public bool usePlayAgainButton = false;
 
+    [Tooltip("Show text messages in the garden: waiting hints, hints while playing and results " +
+             "(YOU WIN / SPLASH / TIME'S UP / CHEST LANDED...). OFF for the study: only the 3-2-1-PULL " +
+             "countdown and the round clock are shown; the outcome is seen in the world (fall, chest).")]
+    public bool showStatusTexts = false;
+
     /// <summary>Raised on every PC when a match ends. Argument: loser (1 = side A, 2 = side B).</summary>
     public static event System.Action<int> MatchEnded;
+
+    /// <summary>Raised on every PC when a tug-of-war round ends in a draw (time up, dead even).</summary>
+    public static event System.Action RoundDrawn;
     /// <summary>Raised on every PC when players are put back on their spots for the next match.</summary>
     public static event System.Action MatchReset;
 
@@ -56,9 +85,22 @@ public class NetworkTugOfWar : NetworkBehaviour
     private readonly NetworkVariable<float> progress = new NetworkVariable<float>(0f);
     private readonly NetworkVariable<byte> loser = new NetworkVariable<byte>(0);
     private readonly NetworkVariable<double> countdownEndTime = new NetworkVariable<double>(0);
+    private readonly NetworkVariable<double> roundEndTime = new NetworkVariable<double>(0);
+
+    /// <summary>Loser value for a tug-of-war that timed out exactly even.</summary>
+    private const byte Draw = 3;
+
+    /// <summary>Seconds left in the current round (0 if there is no limit).</summary>
+    public float RoundTimeRemaining =>
+        IsSpawned && roundTimeLimit > 0f
+            ? Mathf.Max(0f, (float)(roundEndTime.Value - NetworkManager.ServerTime.Time)) : 0f;
 
     private TugOfWarController controller;
     private float displayedProgress;
+
+    /// <summary>The pond chest game (cooperative or race), if this scene uses one instead of the tug-of-war.</summary>
+    private PondChestGame pondGame;
+    public bool HasPondGame => pondGame != null;
 
     public MatchState State => state.Value;
 
@@ -74,7 +116,12 @@ public class NetworkTugOfWar : NetworkBehaviour
     private void Awake()
     {
         controller = GetComponent<TugOfWarController>();
+        pondGame = GetComponent<PondChestGame>();
+        opposingChest = GetComponent<OpposingChestVisual>();
     }
+
+    /// <summary>Opposing chest version of the tug-of-war (same logic, a chest with two ropes in the middle).</summary>
+    private OpposingChestVisual opposingChest;
 
     public override void OnNetworkSpawn()
     {
@@ -97,9 +144,131 @@ public class NetworkTugOfWar : NetworkBehaviour
         controller.SetMatchProgress(displayedProgress);
         OnStateChanged(state.Value, state.Value);
 
-        if (ropeFollowsHands)
+        if (ropeFollowsHands && !HasPondGame && opposingChest == null) // chest games draw their own two ropes
             CreateHandRope();
+
+        if (showRoundClock && roundTimeLimit > 0f)
+            CreateClock();
     }
+
+    // ---------------- Round clock ----------------
+
+    private Transform clockRoot;
+    private static readonly Color ClockText = new Color(1f, 0.93f, 0.75f);      // cream, like carved/painted wood
+    private static readonly Color ClockUrgent = new Color(1f, 0.45f, 0.25f);    // last 10 seconds
+
+    private void CreateClock()
+    {
+        float ground = controller.playerA.position.y;
+        Vector3 basePos;
+        Vector3 readSide;   // direction from the sign toward the players
+        bool twoSided;
+
+        if (clockAnchor != null)
+        {
+            basePos = clockAnchor.position;
+            readSide = clockAnchor.forward;
+            twoSided = !HasPondGame;
+        }
+        else if (HasPondGame)
+        {
+            // Chest games: on the far bank, straight ahead of the middle between the players.
+            basePos = pondGame.ClockPoint;
+            readSide = -pondGame.Forward;
+            twoSided = false;
+        }
+        else
+        {
+            // Tug-of-war: standing in the pond exactly halfway between the two players,
+            // with a face toward each of them.
+            basePos = (controller.playerA.position + controller.playerB.position) * 0.5f;
+            readSide = -controller.PullAxis;
+            twoSided = true;
+            if (opposingChest != null) // usually 0: the chest passes under the raised sign, between its posts
+                basePos += opposingChest.Side * opposingChest.clockSideOffset;
+        }
+        basePos += clockOffset;
+        readSide.y = 0f;
+        readSide = readSide.sqrMagnitude > 0.0001f ? readSide.normalized : Vector3.back;
+        if (clockAnchor == null) basePos.y = ground;
+
+        clockRoot = new GameObject("Round Clock Sign").transform;
+        clockRoot.SetPositionAndRotation(basePos, Quaternion.LookRotation(readSide, Vector3.up));
+
+        // Wooden sign: two posts, a board of three planks, a darker frame and a little roof.
+        Color post = new Color(0.33f, 0.2f, 0.1f), frame = new Color(0.27f, 0.16f, 0.08f);
+        Color[] planks = { new Color(0.52f, 0.34f, 0.18f), new Color(0.47f, 0.3f, 0.16f), new Color(0.55f, 0.37f, 0.2f) };
+        const float w = 1.6f, h = 0.9f, thick = 0.08f;
+        float centre = clockAnchor != null ? 0f : clockHeight;
+        // Posts reach well below the surface, so a sign standing in the pond clearly stands IN the water.
+        float bottom = clockAnchor != null ? -clockHeight : -2.0f;
+
+        foreach (float side in new[] { -1f, 1f })
+            PondChestGame.Box(clockRoot, "Post", new Vector3(side * (w * 0.5f - 0.05f), (bottom + centre + h * 0.5f) * 0.5f, 0f),
+                              new Vector3(0.1f, centre + h * 0.5f - bottom, 0.1f), post);
+        for (int i = 0; i < 3; i++)
+            PondChestGame.Box(clockRoot, "Plank", new Vector3(0f, centre - h * 0.5f + h * (i + 0.5f) / 3f, 0f),
+                              new Vector3(w, h / 3f - 0.01f, thick), planks[i]);
+        PondChestGame.Box(clockRoot, "Frame top", new Vector3(0f, centre + h * 0.5f + 0.03f, 0f), new Vector3(w + 0.1f, 0.07f, thick + 0.04f), frame);
+        PondChestGame.Box(clockRoot, "Frame bottom", new Vector3(0f, centre - h * 0.5f - 0.03f, 0f), new Vector3(w + 0.1f, 0.07f, thick + 0.04f), frame);
+        PondChestGame.Box(clockRoot, "Roof", new Vector3(0f, centre + h * 0.5f + 0.1f, 0f), new Vector3(w + 0.3f, 0.05f, 0.35f), post);
+
+        // Text face(s). A face is read from the side its "back" (+z) points away from.
+        clockFaces = new TextMeshPro[twoSided ? 2 : 1];
+        clockFaceHome = new Vector3[clockFaces.Length];
+        for (int i = 0; i < clockFaces.Length; i++)
+        {
+            float s = i == 0 ? 1f : -1f; // +1 = the readSide face
+            Transform face = new GameObject(i == 0 ? "Clock face" : "Clock face (back)").transform;
+            face.SetParent(clockRoot, false);
+            // Just in front of the planks AND the posts, so nothing covers the text.
+            clockFaceHome[i] = new Vector3(0f, centre, s * (thick * 0.5f + 0.035f));
+            face.localPosition = clockFaceHome[i];
+            face.localRotation = Quaternion.LookRotation(Vector3.forward * -s, Vector3.up);
+
+            TextMeshPro t = face.gameObject.AddComponent<TextMeshPro>();
+            t.horizontalAlignment = HorizontalAlignmentOptions.Center;
+            t.verticalAlignment = VerticalAlignmentOptions.Middle;
+            t.fontStyle = FontStyles.Bold;
+            t.textWrappingMode = TextWrappingModes.NoWrap;
+            t.overflowMode = TextOverflowModes.Overflow;
+            // The text area is the board between the posts, centred on it. A fixed size that fits the
+            // board ("0:30" about 1 m wide); auto-sizing pushed the text to the board's left edge.
+            t.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            t.rectTransform.sizeDelta = new Vector2(w - 0.35f, h - 0.12f);
+            t.enableAutoSizing = false;
+            t.fontSize = clockFontSize;
+            t.lineSpacing = -20f;
+            t.outlineWidth = 0.2f;
+            t.outlineColor = new Color32(45, 25, 10, 255);
+            clockFaces[i] = t;
+        }
+        UpdateClock();
+    }
+
+    private void UpdateClock()
+    {
+        if (clockFaces == null) return;
+
+        // The sign always stands in the garden; it counts down only while a round is played.
+        bool playing = state.Value == MatchState.Playing;
+        int secs = Mathf.CeilToInt(playing ? RoundTimeRemaining : roundTimeLimit);
+        string text = $"<size=40%>TIME LEFT</size>\n{secs / 60}:{secs % 60:00}";
+        Color color = playing && secs <= 10 ? ClockUrgent : ClockText;
+
+        for (int i = 0; i < clockFaces.Length; i++)
+        {
+            TextMeshPro t = clockFaces[i];
+            if (t.text != text)
+            {
+                t.text = text;
+                TextCentering.CenterOn(t, clockFaceHome[i]); // keep the letters in the middle of the board
+            }
+            t.color = color;
+        }
+    }
+
+    private Vector3[] clockFaceHome;
 
     // ---------------- Shared rope between the players' hands ----------------
 
@@ -133,6 +302,16 @@ public class NetworkTugOfWar : NetworkBehaviour
     /// <summary>Called by NetworkAvatarPlayer: attach one end of the rope to a player's hands.</summary>
     public void SetRopeEnd(bool sideA, Transform end)
     {
+        if (HasPondGame)
+        {
+            pondGame.SetRopeEnd(sideA, end);
+            return;
+        }
+        if (opposingChest != null)
+        {
+            opposingChest.SetRopeEnd(sideA, end);
+            return;
+        }
         if (handRope == null)
             return;
 
@@ -148,6 +327,8 @@ public class NetworkTugOfWar : NetworkBehaviour
 
         if (handRope != null)
             Destroy(handRope.gameObject);
+        if (clockRoot != null)
+            Destroy(clockRoot.gameObject);
         if (oldRopeRenderers != null)
             foreach (Renderer r in oldRopeRenderers)
                 if (r != null) r.enabled = true;
@@ -185,7 +366,10 @@ public class NetworkTugOfWar : NetworkBehaviour
                 if (!enoughPlayers || !EveryoneHolding())
                     state.Value = MatchState.Waiting;
                 else if (NetworkManager.ServerTime.Time >= countdownEndTime.Value)
+                {
+                    roundEndTime.Value = NetworkManager.ServerTime.Time + roundTimeLimit;
                     state.Value = MatchState.Playing;
+                }
                 break;
 
             case MatchState.Playing:
@@ -197,9 +381,36 @@ public class NetworkTugOfWar : NetworkBehaviour
 
                 float inputA = NetworkAvatarPlayer.GetPullInput(sideA: true);
                 float inputB = NetworkAvatarPlayer.GetPullInput(sideA: false);
+                bool timeUp = roundTimeLimit > 0f && NetworkManager.ServerTime.Time >= roundEndTime.Value;
+
+                if (HasPondGame)
+                {
+                    // Pond games (cooperative chest / race): the chest game runs the round.
+                    bool over = pondGame.ServerStep(inputA, inputB, Time.deltaTime);
+                    if (!over && timeUp)
+                    {
+                        pondGame.ServerTimeUp();
+                        over = true;
+                    }
+                    if (over)
+                    {
+                        state.Value = MatchState.Over;
+                        overStartTime = Time.time;
+                    }
+                    break;
+                }
+
                 progress.Value = controller.SimulateStep(inputA, inputB, Time.deltaTime);
 
                 int lost = controller.CheckLoser();
+
+                // Time's up: whoever is behind loses (falls in like a normal loss); nearly even = draw.
+                if (lost == 0 && timeUp)
+                {
+                    float p = progress.Value; // positive = Player A ahead
+                    lost = Mathf.Abs(p) < drawMargin ? Draw : (p > 0f ? 2 : 1);
+                }
+
                 if (lost != 0)
                 {
                     loser.Value = (byte)lost;
@@ -219,6 +430,7 @@ public class NetworkTugOfWar : NetworkBehaviour
     {
         overHandled = false;
         controller.ResetForNewMatch();
+        if (HasPondGame) pondGame.ServerReset();
         progress.Value = 0f;
         loser.Value = 0;
         countdownEndTime.Value = NetworkManager.ServerTime.Time + countdownSeconds;
@@ -254,6 +466,7 @@ public class NetworkTugOfWar : NetworkBehaviour
 
         // Back to the start positions; the countdown begins once everyone grabs the rope.
         controller.ResetForNewMatch();
+        if (HasPondGame) pondGame.ServerReset();
         progress.Value = 0f;
         state.Value = MatchState.Waiting;
     }
@@ -281,7 +494,7 @@ public class NetworkTugOfWar : NetworkBehaviour
         }
 
         if (state.Value == MatchState.Waiting)
-            controller.ShowStatus(WaitingMessage());
+            controller.ShowStatus(showStatusTexts ? WaitingMessage() : "");
 
         FaceTextToLocalPlayer();
 
@@ -290,6 +503,15 @@ public class NetworkTugOfWar : NetworkBehaviour
             double remaining = countdownEndTime.Value - NetworkManager.ServerTime.Time;
             controller.ShowStatus(remaining > 0 ? Mathf.CeilToInt((float)remaining).ToString() : "PULL!");
         }
+
+        // Pond games: result text from the chest game (kept up to date every frame,
+        // so it is right whatever order the network values arrive in).
+        // The time left is on the round clock; the sign only shows hints while playing.
+        if (state.Value == MatchState.Playing && HasPondGame)
+            controller.ShowStatus(showStatusTexts ? pondGame.PlayingText(Mathf.CeilToInt(RoundTimeRemaining)) : "");
+        UpdateClock();
+        if (HasPondGame && state.Value == MatchState.Over)
+            controller.ShowStatus(showStatusTexts ? pondGame.ResultText() : "");
     }
 
     private void OnLoserChanged(byte previous, byte current) => TryHandleOver();
@@ -297,20 +519,34 @@ public class NetworkTugOfWar : NetworkBehaviour
     // The state and the loser can arrive in either order on a client, so act once both are known.
     private void TryHandleOver()
     {
-        if (overHandled || state.Value != MatchState.Over || loser.Value == 0)
+        // Pond games have no loser falling in; the chest game shows the result.
+        if (overHandled || state.Value != MatchState.Over || loser.Value == 0 || HasPondGame)
             return;
         overHandled = true;
 
         if (!IsServer)
             controller.SetMatchProgress(progress.Value);
+
+        // Timed out dead even: nobody falls in.
+        if (loser.Value == Draw)
+        {
+            controller.ShowStatus(showStatusTexts ? "TIME'S UP!\nIt's a draw" : "");
+            controller.SetPlayAgainVisible(usePlayAgainButton);
+            SessionLogger.NoteResult("draw"); // study log only (MatchEnded = someone fell)
+            RoundDrawn?.Invoke();             // draw sound
+            return;
+        }
         controller.ShowLoss(loser.Value);
         // Each PC shows its own result ("You win" / "You lose"), not "Player A wins".
+        // ShowLoss also writes "X WINS!": always overwrite it (with nothing when texts are off).
         NetworkAvatarPlayer me = NetworkAvatarPlayer.Local;
-        if (me != null)
+        if (showStatusTexts && me != null)
         {
             bool iLost = (loser.Value == 1) == me.IsSideA;
             controller.ShowStatus(iLost ? "SPLASH!\nYou fell into the pond" : "YOU WIN!");
         }
+        else
+            controller.ShowStatus("");
         controller.SetPlayAgainVisible(usePlayAgainButton);
         MatchEnded?.Invoke(loser.Value);
 
@@ -395,8 +631,9 @@ public class NetworkTugOfWar : NetworkBehaviour
         if (!requireBothHoldingToStart)
             return "Get ready...";
         if (!NetworkAvatarPlayer.LocalHoldingRope())
-            return "Grab the rope to start";
-        return "Waiting for the other player to grab the rope...";
+            return ""; // no "Grab the rope" text: standing in the circle with the rope is self-explanatory
+        return HasPondGame ? pondGame.WaitingForOtherText
+                      : "Waiting for the other player to grab the rope...";
     }
 
     private void OnStateChanged(MatchState previous, MatchState current)

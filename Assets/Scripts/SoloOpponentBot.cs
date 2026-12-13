@@ -38,7 +38,8 @@ public class SoloOpponentBot : MonoBehaviour
     private GameObject avatar, template;
     private VRAvatarIK ik;
     private bool active;
-    private float currentPull, targetPull, nextChange;
+    private float currentPull, targetPull, nextChange, partnerPull, strokeTimer;
+    private bool strokePulling;
 
     private void Awake() => controller = GetComponent<TugOfWarController>();
 
@@ -46,12 +47,18 @@ public class SoloOpponentBot : MonoBehaviour
     {
         NetworkTugOfWar.MatchEnded += OnMatchEnded;
         NetworkTugOfWar.MatchReset += OnMatchReset;
+        CoopChestGame.Finished += OnCoopFinished;
+        TeamRescueGame.Finished += OnCoopFinished; // team result, like the cooperative chest
+        RaceChestGame.Finished += OnRaceFinished;
     }
 
     private void OnDisable()
     {
         NetworkTugOfWar.MatchEnded -= OnMatchEnded;
         NetworkTugOfWar.MatchReset -= OnMatchReset;
+        CoopChestGame.Finished -= OnCoopFinished;
+        TeamRescueGame.Finished -= OnCoopFinished;
+        RaceChestGame.Finished -= OnRaceFinished;
         Despawn();
     }
 
@@ -86,6 +93,28 @@ public class SoloOpponentBot : MonoBehaviour
             if (Random.value < 0.15f) targetPull = 0f; // a short rest now and then
             nextChange = Time.time + Random.Range(changeEverySeconds.x, changeEverySeconds.y);
         }
+
+        // Cooperative: a practice PARTNER roughly follows your pulling (a bit late and uneven),
+        // so you still have to steer, but it does not fight you.
+        // Race: pull in strokes like a person (pull back ~0.6 s, hands forward ~0.45 s with no pull),
+        // instead of one endless pull that no human can match.
+        if (PondChestGame.Instance is RaceChestGame || PondChestGame.Instance is TeamRescueGame)
+        {
+            strokeTimer -= Time.deltaTime;
+            if (strokeTimer <= 0f)
+            {
+                strokePulling = !strokePulling;
+                strokeTimer = strokePulling ? Random.Range(0.45f, 0.7f) : Random.Range(0.35f, 0.55f);
+            }
+            currentPull = strokePulling ? targetPull : 0f;
+            return;
+        }
+        if (PondChestGame.Instance is CoopChestGame)
+        {
+            float yours = NetworkAvatarPlayer.GetPullInput(sideA: true);
+            partnerPull = Mathf.Lerp(partnerPull, yours, 1f - Mathf.Exp(-3f * Time.deltaTime));
+            targetPull = partnerPull * Random.Range(0.75f, 1.15f);
+        }
         currentPull = Mathf.MoveTowards(currentPull, targetPull, Time.deltaTime * 4f);
     }
 
@@ -96,7 +125,9 @@ public class SoloOpponentBot : MonoBehaviour
         Transform anchor = controller.playerB, other = controller.playerA;
         if (anchor == null || other == null) return;
 
-        Vector3 facing = other.position - anchor.position; facing.y = 0f;
+        // Tug-of-war: face the opponent. Pond games: face the pond, like the real player.
+        Vector3 facing = PondChestGame.Instance != null ? PondChestGame.Instance.Forward : other.position - anchor.position;
+        facing.y = 0f;
         Quaternion look = facing.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(facing.normalized) : anchor.rotation;
         Vector3 fwd = look * Vector3.forward, right = look * Vector3.right;
 
@@ -200,6 +231,27 @@ public class SoloOpponentBot : MonoBehaviour
             ik.PlayFall(host.fallClip);
         else if (host.winnerDanceClips != null && host.winnerDanceClips.Length > 0)
             ik.PlayEmote(host.winnerDanceClips[Random.Range(0, host.winnerDanceClips.Length)], host.danceSeconds);
+    }
+
+    // Chest games: dance when it won (or the team landed the chest), slump when it lost.
+    private void OnCoopFinished(bool landed) => React(landed);
+    private void OnRaceFinished(int winnerSide)
+    {
+        if (winnerSide != 0) React(winnerSide == 2); // the bot is side B
+    }
+
+    private void React(bool won)
+    {
+        if (!active || ik == null) return;
+        NetworkAvatarPlayer host = null;
+        foreach (NetworkAvatarPlayer p in NetworkAvatarPlayer.All)
+            if (p != null && p.IsSpawned) { host = p; break; }
+        if (host == null) return;
+
+        if (won && host.winnerDanceClips != null && host.winnerDanceClips.Length > 0)
+            ik.PlayEmote(host.winnerDanceClips[Random.Range(0, host.winnerDanceClips.Length)], host.danceSeconds);
+        else if (!won)
+            ik.PlayDefeat(host.idleClip, host.defeatSeconds);
     }
 
     private void OnMatchReset()

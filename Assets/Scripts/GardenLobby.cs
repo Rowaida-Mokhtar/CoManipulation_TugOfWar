@@ -7,7 +7,9 @@ using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 /// <summary>
 /// The garden before and between matches. Put it on the TugOfWarManager object.
 ///
-/// - Players start at the garden gate (Spawn A / Spawn B) and can walk around
+/// - Players start at the garden gate and choose a character at the table beside it (CharacterStation, added
+///   automatically; Spawn A / Spawn B are turned to face it).
+///   They can walk around
 ///   (thumbstick / teleport) while the game is waiting.
 /// - A glowing circle by the pond marks each player's spot. The rope only counts as
 ///   "held" while you stand in your circle, so a match starts when BOTH players are
@@ -48,6 +50,7 @@ public class GardenLobby : MonoBehaviour
     private bool homesKnown;
     private LineRenderer ringA, ringB, beamA, beamB;
     private readonly List<Behaviour> movement = new List<Behaviour>();
+    private readonly List<GameObject> teleportRays = new List<GameObject>(); // arc teleport: always off
     private bool movementAllowed = true;
     private float nextMovementSearch;
 
@@ -55,6 +58,10 @@ public class GardenLobby : MonoBehaviour
     {
         controller = GetComponent<TugOfWarController>();
         Instance = this;
+
+        // Character choice at a table beside the gate: same start in every condition's scene.
+        if (useLobby && GetComponent<CharacterStation>() == null)
+            gameObject.AddComponent<CharacterStation>();
     }
 
     private void OnDestroy()
@@ -116,7 +123,8 @@ public class GardenLobby : MonoBehaviour
     public Vector3 RopeRestPoint(bool sideA)
     {
         Vector3 me = SpotFor(sideA), other = SpotFor(!sideA);
-        Vector3 toPond = other - me; toPond.y = 0f;
+        Vector3 toPond = PondChestGame.Instance != null ? PondChestGame.Instance.Forward : other - me;
+        toPond.y = 0f;
         return me + toPond.normalized * 0.5f + Vector3.up * 0.06f;
     }
 
@@ -129,6 +137,11 @@ public class GardenLobby : MonoBehaviour
     {
         NetworkTugOfWar match = NetworkTugOfWar.Instance;
         bool waiting = match == null || !match.IsSpawned || match.State == NetworkTugOfWar.MatchState.Waiting;
+
+        // No arc teleport (the red / white line on the right stick): the XR rig switches it on when the stick
+        // is pushed forward, so switch it straight off again. Clicking the stick goes to the gazebo instead.
+        foreach (GameObject ray in teleportRays)
+            if (ray != null && ray.activeSelf) ray.SetActive(false);
 
         // Circles: only while waiting; green when that player is standing in theirs.
         if (ringA != null)
@@ -174,11 +187,23 @@ public class GardenLobby : MonoBehaviour
 
         // Thumbstick move, turn, teleport, climb ... every locomotion type.
         foreach (LocomotionProvider p in origin.GetComponentsInChildren<LocomotionProvider>(true))
-            movement.Add(p);
-        // The teleport ray itself.
+            if (!(p is UnityEngine.XR.Interaction.Toolkit.Locomotion.Jump.JumpProvider)) // jump stays off (DisableJumping)
+                movement.Add(p);
+        // The arc teleport ray: never used (switched off every frame in Update).
+        teleportRays.Clear();
         foreach (XRRayInteractor r in origin.GetComponentsInChildren<XRRayInteractor>(true))
             if (r.name.ToLower().Contains("teleport"))
-                movement.Add(r);
+                teleportRays.Add(r.gameObject);
+
+        // Sticks like a normal game: LEFT walks, RIGHT turns the view smoothly (left / right only).
+        // The rig's default right stick was snap turn (sudden 45 degree jumps, and pulling it back spun you
+        // around 180 degrees), which felt like being moved somewhere else.
+        foreach (var m in origin.GetComponentsInChildren<UnityEngine.XR.Interaction.Toolkit.Samples.StarterAssets.ControllerInputActionManager>(true))
+        {
+            bool right = m.name.ToLower().Contains("right");
+            if (m.smoothMotionEnabled != !right) m.smoothMotionEnabled = !right; // left = walk
+            if (right && !m.smoothTurnEnabled) m.smoothTurnEnabled = true;     // right = smooth turn
+        }
     }
 
     // ---------------- Drawing ----------------

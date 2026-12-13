@@ -152,8 +152,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 108885410}
   serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.0332, z: 3}
+  m_LocalRotation: {x: -0, y: 0.05859058, z: -0, w: 0.99828213}
+  m_LocalPosition: {x: 0.044678926, y: -0.033200026, z: -8.086359}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -183,7 +183,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &254612654
 RectTransform:
   m_ObjectHideFlags: 0
@@ -460,7 +460,7 @@ Transform:
   m_GameObject: {fileID: 384043957}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0.9961947, z: 0, w: 0.087155804}
-  m_LocalPosition: {x: -6.4, y: 0.1, z: 13.6}
+  m_LocalPosition: {x: -15.2, y: 0.1, z: 13.8}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -616,7 +616,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &458085758
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1909,7 +1909,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &853995625
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1949,7 +1949,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: PLAYER A LOSES!
+  m_text: 
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -2523,8 +2523,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1087731181}
   serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0.04992, y: -0.0332, z: -7.94}
+  m_LocalRotation: {x: -0, y: 0.05859058, z: -0, w: 0.99828213}
+  m_LocalPosition: {x: -1.7429628, y: -0.033200026, z: -7.875796}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -2589,7 +2589,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1296283250
 RectTransform:
   m_ObjectHideFlags: 0
@@ -2774,7 +2774,7 @@ Transform:
   m_GameObject: {fileID: 1327223846}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0.9961947, z: 0, w: 0.087155804}
-  m_LocalPosition: {x: -6.6, y: 0.1, z: 14.8}
+  m_LocalPosition: {x: -15.8, y: 0.1, z: 15.2}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2831,61 +2831,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.XRInteractionManager
   m_StartingHoverFilters: []
   m_StartingSelectFilters: []
---- !u!1 &1509003191
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1509003192}
-  - component: {fileID: 1509003193}
-  m_Layer: 0
-  m_Name: Mirror
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1509003192
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1509003191}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: -10.5, y: 0.1, z: 11.2}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1509003193
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1509003191}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 622be3c1beeb7d94e907cc1703cf839d, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MirrorStation
-  width: 1
-  height: 1.9
-  bottom: 0.15
-  resolution: 1024
-  activeDistance: 7
-  frameMaterial: {fileID: 0}
-  frameColor: {r: 0.55, g: 0.36, b: 0.2, a: 1}
-  buttonColor: {r: 0.95, g: 0.85, b: 0.55, a: 1}
-  pressedColor: {r: 0.4, g: 0.9, b: 0.4, a: 1}
-  pressSound: {fileID: 0}
-  pressDistance: 0.08
 --- !u!1 &1582427379
 GameObject:
   m_ObjectHideFlags: 0
@@ -3176,6 +3121,7 @@ GameObject:
   - component: {fileID: 1607487643}
   - component: {fileID: 1607487645}
   - component: {fileID: 1607487644}
+  - component: {fileID: 1607487646}
   m_Layer: 0
   m_Name: TugOfWarManager
   m_TagString: Untagged
@@ -3216,7 +3162,7 @@ MonoBehaviour:
   headset: {fileID: 0}
   maxHandSpeed: 4
   releaseBraking: 6
-  debugLogging: 1
+  debugLogging: 0
   keyboardTesting: 0
   startGameOnAwake: 1
   player1NameInput: {fileID: 1669447329}
@@ -3257,7 +3203,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 1600665379
+  GlobalObjectIdHash: 1436008391
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
@@ -3288,6 +3234,13 @@ MonoBehaviour:
   countdownSeconds: 3
   allowSoloTest: 1
   requireBothHoldingToStart: 1
+  roundTimeLimit: 30
+  drawMargin: 0.05
+  showRoundClock: 1
+  clockAnchor: {fileID: 0}
+  clockOffset: {x: 0, y: 0, z: 0}
+  clockHeight: 2
+  clockFontSize: 4.5
   resultSeconds: 3.5
   usePlayAgainButton: 0
   progressSmoothing: 15
@@ -3397,6 +3350,34 @@ MonoBehaviour:
   circleReadyColor: {r: 0.3, g: 1, b: 0.35, a: 1}
   beamHeight: 2.5
   lockMovementDuringMatch: 1
+--- !u!114 &1607487646
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1607487637}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e06cb2f36ee1d784b897327aec4b95ed, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CoopChestGame
+  ShowTopMostFoldoutHeaderGroup: 1
+  pathLength: 0
+  chestSize: {x: 0.68, y: 0.42, z: 0.45}
+  brakeDelay: 0.5
+  ropeSag: 0.06
+  ropeRadius: 0.025
+  acceleration: 0.5
+  waterDrag: 1.5
+  releaseBraking: 3
+  maxSpeed: 0.7
+  soloPullShare: 0.3
+  steerSpeed: 0.25
+  currentStrength: 0.18
+  currentPeriod: 9
+  lateralResponse: 2
+  dockGapWidth: 1.8
 --- !u!1 &1656439837
 GameObject:
   m_ObjectHideFlags: 0
@@ -3527,7 +3508,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1669447328
 RectTransform:
   m_ObjectHideFlags: 0
@@ -3876,7 +3857,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1824822629
 RectTransform:
   m_ObjectHideFlags: 0
@@ -5809,4 +5790,3 @@ SceneRoots:
   - {fileID: 458085760}
   - {fileID: 1327223847}
   - {fileID: 384043958}
-  - {fileID: 1509003192}

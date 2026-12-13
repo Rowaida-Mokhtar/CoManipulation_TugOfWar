@@ -18,6 +18,9 @@ public class NetworkBootstrap : MonoBehaviour
 
     private string status = "Not connected";
 
+    [Tooltip("Code of the participant pair (e.g. P01). Used in the study log file name and rows.")]
+    public string pairId = "test";
+
     private void Update()
     {
         if (NetworkManager.Singleton == null)
@@ -28,6 +31,30 @@ public class NetworkBootstrap : MonoBehaviour
         if (!connected && Input.GetKeyDown(KeyCode.H)) StartHost();
         if (!connected && Input.GetKeyDown(KeyCode.J)) StartClient();
         if (connected && Input.GetKeyDown(KeyCode.Escape)) Disconnect();
+
+        // Experimenter: F1 / F2 / F3 = switch both players to game 1 / 2 / 3 (host only, between rounds).
+        // (Keys 1/2/3 are already used for the hand calibration.)
+        if (connected && NetworkManager.Singleton.IsServer)
+            for (int i = 0; i < GameModes.All.Length && i < 3; i++)
+                if (Input.GetKeyDown(KeyCode.F1 + i))
+                    GameModes.LoadOnServer(GameModes.All[i].scene);
+
+        // Client feedback: say clearly when the connection worked or never happened.
+        if (connectStartTime >= 0f)
+        {
+            if (NetworkManager.Singleton.IsConnectedClient)
+            {
+                status = $"Connected to {hostAddress}!";
+                connectStartTime = -1f;
+            }
+            else if (!NetworkManager.Singleton.IsListening || Time.unscaledTime - connectStartTime > 10f)
+            {
+                NetworkManager.Singleton.Shutdown();
+                status = $"Could not reach {hostAddress}:{port}.\nCheck: same Wi-Fi, correct IP, host firewall.";
+                connectStartTime = -1f;
+                Debug.LogWarning(status);
+            }
+        }
     }
 
     public void StartHost()
@@ -37,8 +64,10 @@ public class NetworkBootstrap : MonoBehaviour
 
         // Listen on every network interface so the other PC can reach us.
         transport.SetConnectionData("127.0.0.1", port, "0.0.0.0");
-        status = NetworkManager.Singleton.StartHost()
-            ? $"Hosting on port {port} — tell Player B this PC's IP address"
+        bool started = NetworkManager.Singleton.StartHost();
+        if (started) SessionLogger.Begin(pairId); // study log on the host (it sees both players)
+        status = started
+            ? $"Hosting on port {port}.\nPlayer B types one of these IPs:\n{LocalAddresses()}"
             : "Failed to start host (port in use?)";
         Debug.Log(status);
     }
@@ -48,10 +77,12 @@ public class NetworkBootstrap : MonoBehaviour
         UnityTransport transport = GetTransport();
         if (transport == null) return;
 
-        transport.SetConnectionData(hostAddress.Trim(), port);
-        status = NetworkManager.Singleton.StartClient()
-            ? $"Connecting to {hostAddress}:{port}..."
-            : "Failed to start client";
+        // Keep only digits and dots: pressing the J shortcut while typing adds a stray "j".
+        hostAddress = System.Text.RegularExpressions.Regex.Replace(hostAddress, @"[^0-9.]", "");
+        transport.SetConnectionData(hostAddress, port);
+        bool ok = NetworkManager.Singleton.StartClient();
+        status = ok ? $"Connecting to {hostAddress}:{port}..." : "Failed to start client";
+        connectStartTime = ok ? Time.unscaledTime : -1f;
         Debug.Log(status);
     }
 
@@ -60,6 +91,25 @@ public class NetworkBootstrap : MonoBehaviour
         NetworkManager.Singleton.Shutdown();
         status = "Disconnected";
     }
+
+    /// <summary>This PC's IPv4 addresses on active network cards (Wi-Fi / Ethernet).</summary>
+    private static string LocalAddresses()
+    {
+        var list = new System.Text.StringBuilder();
+        foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up ||
+                nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                continue;
+            foreach (var ip in nic.GetIPProperties().UnicastAddresses)
+                if (ip.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                    !ip.Address.ToString().StartsWith("169.254.")) // unconnected adapters
+                    list.AppendLine($"  {ip.Address}   ({nic.Name})");
+        }
+        return list.Length > 0 ? list.ToString() : "  (no network found)";
+    }
+
+    private float connectStartTime = -1f;
 
     private UnityTransport GetTransport()
     {
@@ -82,10 +132,16 @@ public class NetworkBootstrap : MonoBehaviour
 
         NetworkManager nm = NetworkManager.Singleton;
 
-        GUILayout.BeginArea(new Rect(10, 10, 320, 220), GUI.skin.box);
+        GUILayout.BeginArea(new Rect(10, 10, 380, 300), GUI.skin.box);
 
         if (!nm.IsListening)
         {
+            // Study: the pair's code goes into the log file name and every logged row (host only).
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Pair ID:", GUILayout.Width(60));
+            pairId = GUILayout.TextField(pairId, 12);
+            GUILayout.EndHorizontal();
+
             if (GUILayout.Button("Host (Player A)  [H]", GUILayout.Height(36)))
                 StartHost();
 
@@ -107,6 +163,19 @@ public class NetworkBootstrap : MonoBehaviour
 
             if (GUILayout.Button("Disconnect  [Esc]", GUILayout.Height(30)))
                 Disconnect();
+
+            if (nm.IsServer)
+            {
+                GUILayout.Label(SessionLogger.Active
+                    ? $"Logging: {SessionLogger.FileStem}  (Documents\\TugOfWarStudyLogs)"
+                    : "Logging: OFF (could not create the log files)");
+                GUILayout.Label($"Game: {GameModes.CurrentScene}   (switch between rounds)");
+                GUILayout.BeginHorizontal();
+                for (int i = 0; i < GameModes.All.Length && i < 3; i++)
+                    if (GUILayout.Button($"{GameModes.All[i].title} [F{i + 1}]", GUILayout.Height(26)))
+                        GameModes.LoadOnServer(GameModes.All[i].scene);
+                GUILayout.EndHorizontal();
+            }
         }
 
         GUILayout.Label(status);

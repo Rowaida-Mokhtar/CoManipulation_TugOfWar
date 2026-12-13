@@ -152,8 +152,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 108885410}
   serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.0332, z: 3}
+  m_LocalRotation: {x: -0, y: -0.022826763, z: -0, w: 0.99973947}
+  m_LocalPosition: {x: 0.948982, y: -0.033200026, z: -7.8989224}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -183,7 +183,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &254612654
 RectTransform:
   m_ObjectHideFlags: 0
@@ -312,11 +312,11 @@ GameObject:
   - component: {fileID: 330585547}
   m_Layer: 0
   m_Name: Main Camera
-  m_TagString: MainCamera
+  m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!81 &330585544
 AudioListener:
   m_ObjectHideFlags: 0
@@ -435,6 +435,37 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
   m_Version: 2
+--- !u!1 &384043957
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 384043958}
+  m_Layer: 0
+  m_Name: Spawn B
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &384043958
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 384043957}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0.9961947, z: 0, w: 0.087155804}
+  m_LocalPosition: {x: -15.2, y: 0.1, z: 13.8}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!4 &402780660 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 202364688, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
@@ -567,6 +598,128 @@ MonoBehaviour:
   m_ShadowLayerMask: 1
   m_RenderingLayers: 1
   m_ShadowRenderingLayers: 1
+--- !u!1 &458085757
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 458085760}
+  - component: {fileID: 458085759}
+  - component: {fileID: 458085758}
+  - component: {fileID: 458085761}
+  m_Layer: 0
+  m_Name: NetworkManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+--- !u!114 &458085758
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 458085757}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6960e84d07fb87f47956e7a81d71c4e6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.Transports.UTP.UnityTransport
+  m_ProtocolType: 0
+  m_UseWebSockets: 0
+  m_UseEncryption: 0
+  m_MaxPacketQueueSize: 128
+  m_MaxPayloadSize: 6144
+  m_HeartbeatTimeoutMS: 500
+  m_ConnectTimeoutMS: 1000
+  m_MaxConnectAttempts: 60
+  m_DisconnectTimeoutMS: 30000
+  ConnectionData:
+    Address: 127.0.0.1
+    Port: 7777
+    WebSocketPath: /
+    ServerListenAddress: 127.0.0.1
+    ClientBindPort: 0
+  DebugSimulator:
+    PacketDelayMS: 0
+    PacketJitterMS: 0
+    PacketDropRate: 0
+--- !u!114 &458085759
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 458085757}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 593a2fe42fa9d37498c96f9a383b6521, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkManager
+  NetworkManagerExpanded: 0
+  NetworkConfig:
+    ProtocolVersion: 0
+    NetworkTransport: {fileID: 458085758}
+    PlayerPrefab: {fileID: 7609592737490754612, guid: 789763d999622f14b987a882a28f56f7, type: 3}
+    Prefabs:
+      NetworkPrefabsLists:
+      - {fileID: 11400000, guid: 1930592df26d80e49b70a384e78c283a, type: 2}
+    TickRate: 30
+    ClientConnectionBufferTimeout: 10
+    ConnectionApproval: 0
+    ConnectionData: 
+    EnableTimeResync: 0
+    TimeResyncInterval: 30
+    EnsureNetworkVariableLengthSafety: 0
+    EnableSceneManagement: 1
+    ForceSamePrefabs: 1
+    RecycleNetworkIds: 1
+    NetworkIdRecycleDelay: 120
+    RpcHashSize: 0
+    LoadSceneTimeOut: 120
+    SpawnTimeout: 10
+    EnableNetworkLogs: 1
+    NetworkTopology: 0
+    UseCMBService: 0
+    AutoSpawnPlayerPrefabClientSide: 1
+    NetworkProfilingMetrics: 1
+    OldPrefabList: []
+  RunInBackground: 1
+  LogLevel: 1
+--- !u!4 &458085760
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 458085757}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 40431980, y: -0, z: -4.45318}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &458085761
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 458085757}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b58edee5db813ea46be0d6fc6348dbb1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NetworkBootstrap
+  hostAddress: 127.0.0.1
+  port: 7777
+  showPanel: 1
 --- !u!1001 &479466924
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -1756,7 +1909,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &853995625
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1796,7 +1949,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: PLAYER A LOSES!
+  m_text: 
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -2370,8 +2523,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1087731181}
   serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0.04992, y: -0.0332, z: -8.48}
+  m_LocalRotation: {x: -0, y: -0.022826763, z: -0, w: 0.99973947}
+  m_LocalPosition: {x: -0.84914196, y: -0.033200026, z: -7.9810777}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -2436,7 +2589,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1296283250
 RectTransform:
   m_ObjectHideFlags: 0
@@ -2596,6 +2749,37 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1296283249}
   m_CullTransparentMesh: 1
+--- !u!1 &1327223846
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1327223847}
+  m_Layer: 0
+  m_Name: Spawn A
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1327223847
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1327223846}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0.9961947, z: 0, w: 0.087155804}
+  m_LocalPosition: {x: -15.8, y: 0.1, z: 15.2}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!4 &1382339911 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 1680501587, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
@@ -2931,6 +3115,13 @@ GameObject:
   m_Component:
   - component: {fileID: 1607487639}
   - component: {fileID: 1607487638}
+  - component: {fileID: 1607487640}
+  - component: {fileID: 1607487641}
+  - component: {fileID: 1607487642}
+  - component: {fileID: 1607487643}
+  - component: {fileID: 1607487645}
+  - component: {fileID: 1607487644}
+  - component: {fileID: 1607487646}
   m_Layer: 0
   m_Name: TugOfWarManager
   m_TagString: Untagged
@@ -2954,6 +3145,7 @@ MonoBehaviour:
   ropeHeightOffset: -0.2
   playerA: {fileID: 1087731185}
   playerB: {fileID: 108885414}
+  balanceMarker: {fileID: 887000678}
   losingLineA: {fileID: 1656439838}
   losingLineB: {fileID: 522953182}
   controllerA: {fileID: 402780660}
@@ -2966,6 +3158,11 @@ MonoBehaviour:
   maxRopeOffset: 2.5
   pullSensitivity: 2
   deadZone: 0.01
+  pullDirectionMode: 0
+  headset: {fileID: 0}
+  maxHandSpeed: 4
+  releaseBraking: 6
+  debugLogging: 0
   keyboardTesting: 0
   startGameOnAwake: 1
   player1NameInput: {fileID: 1669447329}
@@ -2976,8 +3173,9 @@ MonoBehaviour:
   losingMessage: {fileID: 853995626}
   playAgainButtonObject: {fileID: 254612653}
   pondLossZone: {fileID: 808999852}
-  splashSound: {fileID: 8300000, guid: 3dd7edfe50ab79248b40ce17813ee49f, type: 3}
+  splashSound: {fileID: 8300000, guid: abc938923f8c7e84c9dfc1882b632e18, type: 3}
   splashLifetime: 1
+  externalControl: 0
 --- !u!4 &1607487639
 Transform:
   m_ObjectHideFlags: 0
@@ -2993,6 +3191,189 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1607487640
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1607487637}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 3232743999
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  m_InScenePlacedDisabledByDefault: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  m_InScenePlaced: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &1607487641
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1607487637}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 13506570b1da9ad44b5ec21c8c9a1b6c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NetworkTugOfWar
+  ShowTopMostFoldoutHeaderGroup: 1
+  countdownSeconds: 3
+  allowSoloTest: 1
+  requireBothHoldingToStart: 1
+  roundTimeLimit: 30
+  drawMargin: 0.05
+  showRoundClock: 1
+  clockAnchor: {fileID: 0}
+  clockOffset: {x: 0, y: 0, z: 0}
+  clockHeight: 2
+  clockFontSize: 4.5
+  resultSeconds: 3.5
+  usePlayAgainButton: 0
+  progressSmoothing: 15
+  ropeFollowsHands: 1
+  ropeSag: 0.2
+  ropeRadius: 0.025
+--- !u!114 &1607487642
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1607487637}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f577941718733494e83e1b75acaf90c0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TugOfWarAudio
+  ambienceLoop: {fileID: 8300000, guid: be7b238368a4c9c48b237aee9575d430, type: 3}
+  ambienceVolume: 0.25
+  count3: {fileID: 8300000, guid: 9f94b5812e7bbb44e946cd177e946278, type: 3}
+  count2: {fileID: 8300000, guid: 1956beb4ecdeea64f95639d0e0d08254, type: 3}
+  count1: {fileID: 8300000, guid: f09d85d1e92a1fc409ac0ebd7d7e28ae, type: 3}
+  go: {fileID: 8300000, guid: 0ce8e8f47ddcd064da61eaca0b04a0bb, type: 3}
+  announcerVolume: 0.9
+  grunts:
+  - {fileID: 8300000, guid: ec58087b5877b7244a97db18b8d9f4f9, type: 3}
+  - {fileID: 8300000, guid: eac04ad8223d02540ac52ec6ca0796cc, type: 3}
+  - {fileID: 8300000, guid: b2cc0f4633df2434397cc7ab3d4afbaf, type: 3}
+  - {fileID: 8300000, guid: e21fd05d9d0e4104aac6275835624c83, type: 3}
+  - {fileID: 8300000, guid: 03b94be992cf28e48abbdcd981961b61, type: 3}
+  - {fileID: 8300000, guid: dc9a05e98c259f94f8df864a35fbcd68, type: 3}
+  - {fileID: 8300000, guid: 91e40878939004b439a423bf574241c7, type: 3}
+  gruntPullThreshold: 1.2
+  gruntGapSeconds: {x: 1, y: 2.2}
+  gruntVolume: 0.8
+  ownGruntVolume: 0.45
+  lookOutShouts:
+  - {fileID: 8300000, guid: 2c966cbfcc27c7443bcfa63e70f78635, type: 3}
+  - {fileID: 8300000, guid: c9b1c5e915b4ef042a9dff09bb1f1efb, type: 3}
+  dangerLevel: 0.55
+  shoutVolume: 0.9
+  ropeCreakLoop: {fileID: 8300000, guid: 05ef6fd007e9d324fb4869c570f104b0, type: 3}
+  ropeFullPull: 5
+  ropeMaxVolume: 0.6
+  youWin: {fileID: 8300000, guid: 455a600d7cad675478cb849dfa6d5c3e, type: 3}
+  youLose: {fileID: 8300000, guid: c8be74d0837fccb4696bf0d43362fc4f, type: 3}
+  resultDelay: 0.8
+--- !u!114 &1607487643
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1607487637}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 96a0918be07a1c84899797482787b06d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SoloOpponentBot
+  useBotWhenAlone: 1
+  strength: 1.6
+  variation: 0.6
+  changeEverySeconds: {x: 0.5, y: 1.4}
+--- !u!114 &1607487644
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1607487637}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4ad442769d3bbf943bfaa073e2df0c62, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AvatarCatalog
+  characters:
+  - {fileID: 6666370650198795433, guid: 7c7c0c64e1d43174a9ab92c41a3e897c, type: 3}
+  - {fileID: 1597729359011672831, guid: 9c67f3b7c9725ca4b9dd36a437e04f31, type: 3}
+  - {fileID: 6415561937286359620, guid: d1255cdc2aa17e64dac91efa5124e941, type: 3}
+  - {fileID: 3560489353750393262, guid: 8cf71091043ddd54d9341585de596b13, type: 3}
+  - {fileID: 4324779109626998850, guid: d985f15668df6d745a55e7bafb01357b, type: 3}
+  - {fileID: 6463178797277354336, guid: fc2efff696743074ebe14a5214e205d8, type: 3}
+  - {fileID: 6971121201570370863, guid: db91a7b2101a20d4cb6d32da43560d1a, type: 3}
+  - {fileID: 3927503875114477191, guid: e760aac9727569a4faff8e529b1f4ebe, type: 3}
+  - {fileID: 9092202679672275406, guid: 03514bc77d960634eb7bebea16b66b4b, type: 3}
+  - {fileID: 1332946792230564792, guid: cab265c9f8731714290ec0a1569e469d, type: 3}
+  accessories: []
+--- !u!114 &1607487645
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1607487637}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aa45fe5c1607d01438bea513151618c5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GardenLobby
+  useLobby: 1
+  spawnA: {fileID: 1327223847}
+  spawnB: {fileID: 384043958}
+  spotRadius: 0.6
+  circleColorA: {r: 1, g: 0.55, b: 0.1, a: 1}
+  circleColorB: {r: 0.2, g: 0.6, b: 1, a: 1}
+  circleReadyColor: {r: 0.3, g: 1, b: 0.35, a: 1}
+  beamHeight: 2.5
+  lockMovementDuringMatch: 1
+--- !u!114 &1607487646
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1607487637}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9862f468b8dcfe448a4d6cdce74ed77f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TeamRescueGame
+  ShowTopMostFoldoutHeaderGroup: 1
+  pathLength: 0
+  chestSize: {x: 0.68, y: 0.42, z: 0.45}
+  brakeDelay: 0.5
+  ropeSag: 0.06
+  ropeRadius: 0.025
+  acceleration: 0.5
+  waterDrag: 1.5
+  releaseBraking: 3
+  maxSpeed: 0.7
+  pullMultiplier: 2
+  laneDivider: 1
 --- !u!1 &1656439837
 GameObject:
   m_ObjectHideFlags: 0
@@ -3123,7 +3504,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1669447328
 RectTransform:
   m_ObjectHideFlags: 0
@@ -3472,7 +3853,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1824822629
 RectTransform:
   m_ObjectHideFlags: 0
@@ -5402,3 +5783,6 @@ SceneRoots:
   - {fileID: 2053609551}
   - {fileID: 1261918392}
   - {fileID: 1716819573}
+  - {fileID: 458085760}
+  - {fileID: 1327223847}
+  - {fileID: 384043958}

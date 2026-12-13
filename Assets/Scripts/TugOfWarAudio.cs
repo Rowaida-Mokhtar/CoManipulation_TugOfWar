@@ -57,6 +57,15 @@ public class TugOfWarAudio : MonoBehaviour
     public AudioClip youLose;
     public float resultDelay = 0.8f;
 
+    [Header("Round results without text (the result texts are off in the study)")]
+    [Tooltip("Coop chest / Baseline: the chest(s) reached the dock. Empty = built-in rising chime.")]
+    public AudioClip chestLanded;
+    [Tooltip("Coop chest / Baseline: time ran out, try again. Empty = built-in falling 'wah-wah'.")]
+    public AudioClip timeUpTryAgain;
+    [Tooltip("Tug-of-war: time ran out dead even (draw). Empty = built-in double whistle.")]
+    public AudioClip drawSound;
+    [Range(0f, 1f)] public float resultSoundVolume = 0.8f;
+
     private TugOfWarController controller;
     private AudioSource ambience, announcer, rope;
     private readonly Dictionary<NetworkAvatarPlayer, AudioSource> voices = new Dictionary<NetworkAvatarPlayer, AudioSource>();
@@ -97,10 +106,95 @@ public class TugOfWarAudio : MonoBehaviour
         rope.minDistance = 2f;
         rope.maxDistance = 20f;
         rope.volume = 0f;
+
+        // Built-in result sounds (made in code, so no extra sound files are needed).
+        if (chestLanded == null)
+            chestLanded = MakeJingle("Chest landed", new[] { 523.25f, 659.25f, 783.99f, 1046.5f },
+                                     new[] { 0.11f, 0.11f, 0.11f, 0.45f }, 0.5f, 4f);
+        if (timeUpTryAgain == null)
+            timeUpTryAgain = MakeJingle("Time up - try again", new[] { 392f, 369.99f, 349.23f, 329.63f },
+                                        new[] { 0.22f, 0.22f, 0.22f, 0.6f }, 0.3f, 2.5f);
+        if (drawSound == null)
+            drawSound = MakeJingle("Draw", new[] { 880f, 880f }, new[] { 0.2f, 0.35f }, 0.15f, 6f);
     }
 
-    private void OnEnable() => NetworkTugOfWar.MatchEnded += OnMatchEnded;
-    private void OnDisable() => NetworkTugOfWar.MatchEnded -= OnMatchEnded;
+    /// <summary>A short tune of soft bell-like notes (sine + a little octave), one after another.</summary>
+    private static AudioClip MakeJingle(string clipName, float[] freqs, float[] lengths, float octave, float decay)
+    {
+        const int rate = 44100;
+        const float tail = 0.35f;
+        float total = tail;
+        foreach (float l in lengths) total += l;
+
+        int n = Mathf.CeilToInt(total * rate);
+        float[] data = new float[n];
+        int start = 0;
+        for (int i = 0; i < freqs.Length; i++)
+        {
+            int ring = Mathf.CeilToInt((lengths[i] + tail) * rate);
+            for (int s = 0; s < ring && start + s < n; s++)
+            {
+                float t = s / (float)rate;
+                float env = Mathf.Min(1f, t / 0.006f) * Mathf.Exp(-decay * t);
+                float w = Mathf.Sin(2f * Mathf.PI * freqs[i] * t) + octave * Mathf.Sin(4f * Mathf.PI * freqs[i] * t);
+                data[start + s] += 0.32f * env * w;
+            }
+            start += Mathf.CeilToInt(lengths[i] * rate);
+        }
+        for (int s = 0; s < n; s++) data[s] = Mathf.Clamp(data[s], -1f, 1f);
+
+        AudioClip clip = AudioClip.Create(clipName, n, 1, rate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private void OnEnable()
+    {
+        NetworkTugOfWar.RoundDrawn += OnRoundDrawn;
+        NetworkTugOfWar.MatchEnded += OnMatchEnded;
+        CoopChestGame.Finished += OnCoopFinished;
+        TeamRescueGame.Finished += OnCoopFinished; // team result, like the cooperative chest
+        RaceChestGame.Finished += OnRaceFinished;
+    }
+
+    private void OnDisable()
+    {
+        NetworkTugOfWar.RoundDrawn -= OnRoundDrawn;
+        NetworkTugOfWar.MatchEnded -= OnMatchEnded;
+        CoopChestGame.Finished -= OnCoopFinished;
+        TeamRescueGame.Finished -= OnCoopFinished;
+        RaceChestGame.Finished -= OnRaceFinished;
+    }
+
+    // Race: win/lose for this PC's player (nothing on a draw).
+    private void OnRaceFinished(int winnerSide)
+    {
+        if (winnerSide == 0) return;
+        foreach (NetworkAvatarPlayer p in NetworkAvatarPlayer.All)
+        {
+            if (p == null || !p.IsSpawned || !p.IsOwner) continue;
+            bool iWon = (winnerSide == 1) == p.IsSideA;
+            AudioClip clip = iWon ? youWin : youLose;
+            if (clip != null)
+                StartCoroutine(PlayLater(clip, resultDelay));
+            return;
+        }
+    }
+
+    // Coop chest and Baseline: one team result for both players.
+    private void OnCoopFinished(bool landed)
+    {
+        AudioClip clip = landed ? chestLanded : timeUpTryAgain;
+        if (clip != null)
+            StartCoroutine(PlayLater(clip, resultDelay * 0.5f, resultSoundVolume));
+    }
+
+    // Tug-of-war: time ran out dead even.
+    private void OnRoundDrawn()
+    {
+        if (drawSound != null)
+            StartCoroutine(PlayLater(drawSound, 0.2f, resultSoundVolume));
+    }
 
     private void Start()
     {
@@ -307,9 +401,12 @@ public class TugOfWarAudio : MonoBehaviour
         }
     }
 
-    private System.Collections.IEnumerator PlayLater(AudioClip clip, float delay)
+    private System.Collections.IEnumerator PlayLater(AudioClip clip, float delay) =>
+        PlayLater(clip, delay, announcerVolume);
+
+    private System.Collections.IEnumerator PlayLater(AudioClip clip, float delay, float volume)
     {
         yield return new WaitForSeconds(delay);
-        announcer.PlayOneShot(clip, announcerVolume);
+        announcer.PlayOneShot(clip, volume);
     }
 }

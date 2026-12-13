@@ -24,6 +24,22 @@ public class VRAvatarIK : MonoBehaviour
     [Tooltip("World height of the floor this player stands on (set by NetworkAvatarPlayer).")]
     public float floorHeight;
 
+    // ---- Garden walking between rounds (set every frame by NetworkAvatarPlayer; always 0 / false in a round) ----
+    [HideInInspector] public float floorLift;    // standing this much above floorHeight (e.g. in the gazebo)
+    private float lastFloorLift, floorMovedTime = -10f;
+    [HideInInspector] public bool inLobby;       // between rounds: jump detection is off (set by NetworkAvatarPlayer)
+    [HideInInspector] public bool sitting;       // sitting on a bench (the player really sat down on a chair)
+    [HideInInspector] public Vector3 seatPoint;  // middle of the seat top under the sitter
+    [HideInInspector] public float seatYaw;      // direction the sitter faces
+
+    [Header("Sitting on a bench")]
+    [Tooltip("How far the thighs swing forward when sitting (degrees).")]
+    public float sitHipBend = 85f;
+    [Tooltip("How far the knees bend when sitting (degrees).")]
+    public float sitKneeBend = 85f;
+    [Tooltip("Height of the hip joint above the seat (m, at normal size).")]
+    public float sitHipAboveSeat = 0.09f;
+
     [Header("First person")]
     [Tooltip("Hide the head (for the local player, so it doesn't block the camera).")]
     public bool hideHead = false;
@@ -105,6 +121,7 @@ public class VRAvatarIK : MonoBehaviour
 
     private Quaternion leftUpperRest, leftLowerRest, rightUpperRest, rightLowerRest;
     private Quaternion leftHandOffset, rightHandOffset, headOffset;
+    private Quaternion leftHandRestLocal, rightHandRestLocal; // hand bone vs forearm at the start (for the forearm roll)
     private Vector3 leftFingersLocal = Vector3.up, rightFingersLocal = Vector3.up;
 
     // Finger bones per hand, their resting rotation and the axis they curl around.
@@ -117,8 +134,9 @@ public class VRAvatarIK : MonoBehaviour
     // Keys while playing: 1 / 2 / 3 = turn hands 90 degrees around X / Y / Z, 0 = reset.
     // v2 key so every PC starts from the tested default below.
     private const string CalibrationKey = "VRAvatarIK.HandCalibration.v2";
-    // Found in VR testing (2026-11-03, Quest controllers): both hands line up with the controllers.
-    private static readonly Vector3 DefaultCalibration = new Vector3(270f, 270f, 90f);
+    // The calibration set in the Editor with keys 1/2/3 (read from its saved settings, 2026-12-09). Builds do
+    // not share the Editor's saved settings, so this default is what every build on every PC starts with.
+    private static readonly Vector3 DefaultCalibration = new Vector3(270f, 0f, 180f);
     public static Vector3 HandCalibration;
     private static bool calibrationLoaded;
     private static int calibrationFrame = -1;
@@ -150,8 +168,11 @@ public class VRAvatarIK : MonoBehaviour
 
     // ---- Finger grip (curl the fingers around the controller), saved on this PC ----
     private const string GripKey = "VRAvatarIK.FingerGrip";
-    public static float FingerGrip = 0.7f;      // 0 = open hand, 1 = fist
-    public static float GripSign = -1f;         // flips the curl direction if fingers bend backwards
+    // Defaults = the Editor's saved keys 4/5/6 values (2026-12-09), so builds look the same as the Editor.
+    private const float DefaultFingerGrip = 0f; // 0 = open hand, 1 = fist (closes a bit more while gripping)
+    private const float DefaultGripSign = 1f;   // flips the curl direction if fingers bend backwards
+    public static float FingerGrip = DefaultFingerGrip;
+    public static float GripSign = DefaultGripSign;
 
     private static void SaveGrip()
     {
@@ -205,8 +226,8 @@ public class VRAvatarIK : MonoBehaviour
         if (!calibrationLoaded)
         {
             HandCalibration = LoadCalibration();
-            FingerGrip = PlayerPrefs.GetFloat(GripKey, 0.7f);
-            GripSign = PlayerPrefs.GetFloat(GripKey + ".Sign", -1f);
+            FingerGrip = PlayerPrefs.GetFloat(GripKey, DefaultFingerGrip);
+            GripSign = PlayerPrefs.GetFloat(GripKey + ".Sign", DefaultGripSign);
             calibrationLoaded = true;
         }
 
@@ -244,6 +265,8 @@ public class VRAvatarIK : MonoBehaviour
         leftLowerRest = leftLower.localRotation;
         rightUpperRest = rightUpper.localRotation;
         rightLowerRest = rightLower.localRotation;
+        leftHandRestLocal = leftHand.localRotation;
+        rightHandRestLocal = rightHand.localRotation;
 
         leftHandOffset = ComputeHandOffset(leftHand,
             animator.GetBoneTransform(HumanBodyBones.LeftIndexProximal),
@@ -251,6 +274,8 @@ public class VRAvatarIK : MonoBehaviour
         rightHandOffset = ComputeHandOffset(rightHand,
             animator.GetBoneTransform(HumanBodyBones.RightIndexProximal),
             animator.GetBoneTransform(HumanBodyBones.RightThumbProximal), out rightFingersLocal);
+        if (animator.GetBoneTransform(HumanBodyBones.LeftThumbProximal) == null) leftHandOffset *= HandBoneFix(leftHand, true);
+        if (animator.GetBoneTransform(HumanBodyBones.RightThumbProximal) == null) rightHandOffset *= HandBoneFix(rightHand, false);
 
         headOffset = Quaternion.Inverse(root) * head.rotation;
 
@@ -271,6 +296,11 @@ public class VRAvatarIK : MonoBehaviour
     {
         if (graph.IsValid())
             graph.Destroy();
+        if (handRope != null) Destroy(handRope.gameObject);
+        if (handRopeFront != null) Destroy(handRopeFront.gameObject);
+        if (handRopeTail != null) Destroy(handRopeTail.gameObject);
+        if (snapLeft != null) Destroy(snapLeft.gameObject);
+        if (snapRight != null) Destroy(snapRight.gameObject);
     }
 
     // ---------------- Legs ----------------
@@ -388,6 +418,26 @@ public class VRAvatarIK : MonoBehaviour
     /// <summary>While falling, this player's end of the rope follows the sinking hands (set by the owner script).</summary>
     [HideInInspector] public Transform ropeEnd;
 
+    [Header("Holding the rope")]
+    [Tooltip("The rope runs through both palms: it arrives in the front hand, passes the back hand " +
+             "and a short tail hangs out behind (instead of ending in the air between the hands).")]
+    public bool ropeThroughHands = true;
+    [Tooltip("Length of the rope tail behind the back hand (metres).")]
+    public float ropeTailLength = 0.3f;
+    [Tooltip("Also turn the hands so the rope runs through the fist. OFF: on the low-poly characters " +
+             "the fist axis taken from the thumb bone is wrong and twists the hands.")]
+    public bool turnHandsOnRope = false;
+
+    /// <summary>Grip of each hand, set every frame by NetworkAvatarPlayer: the fingers close around
+    /// the rope while that grip is held. The practice bot leaves both true (always holding).</summary>
+    [HideInInspector] public bool leftGripping = true, rightGripping = true;
+    private float leftCurl = -1f, rightCurl = -1f;
+    private const float GripExtraCurl = 0.3f; // how much further the fingers close while gripping
+
+    private CurvedRopeVisual handRope;
+    private Transform handRopeFront, handRopeTail;
+    private float nextRopeMaterialSearch;
+
     /// <summary>Eye height of this character standing, in metres (at its current size).</summary>
     public float StandingEyeHeight =>
         (restHeadHeight - headBoneOffsetFromEyes.y) * transform.localScale.y / Mathf.Max(originalScale.y, 0.0001f);
@@ -399,6 +449,47 @@ public class VRAvatarIK : MonoBehaviour
             return;
         emoteEndTime = Time.time + seconds;
         emoteRotation = transform.rotation;
+        defeated = false;
+    }
+
+    /// <summary>
+    /// Devastated after losing: arms hang (the given standing clip, e.g. Idle), the upper body slumps
+    /// forward, the head drops and shakes slowly. Back to tracking after 'seconds'.
+    /// </summary>
+    public void PlayDefeat(AnimationClip standingClip, float seconds)
+    {
+        PlayEmote(standingClip, seconds);
+        if (!EmoteActive) return;
+        defeated = true;
+        defeatStartTime = Time.time;
+    }
+
+    private bool defeated;
+    private float defeatStartTime;
+
+    // Layered on top of the standing clip, after the animation has posed the bones.
+    private void ApplyDefeatSlump(Quaternion bodyRotation)
+    {
+        float t = Time.time - defeatStartTime;
+        float k = Mathf.SmoothStep(0f, 1f, t / 0.6f)                                   // sink in
+                * Mathf.SmoothStep(0f, 1f, (emoteEndTime - Time.time) / 0.5f);         // straighten up at the end
+        if (k <= 0f) return;
+
+        Vector3 bodyRight = bodyRotation * Vector3.right;
+        // Positive angle around "right" tips a bone forward/down.
+        Bend(spine, 14f * k, bodyRight);
+        Bend(chest, 12f * k, bodyRight);
+        Bend(upperChest, 8f * k, bodyRight);
+        Bend(head, 28f * k, bodyRight);
+        // Slow "no, no..." head shake.
+        if (head != null)
+            head.rotation = Quaternion.AngleAxis(Mathf.Sin(t * 3.2f) * 14f * k, Vector3.up) * head.rotation;
+    }
+
+    private static void Bend(Transform bone, float degrees, Vector3 axis)
+    {
+        if (bone != null)
+            bone.rotation = Quaternion.AngleAxis(degrees, axis) * bone.rotation;
     }
 
     /// <summary>Tip forward and sink into the pond, then stay hidden until EndFall().</summary>
@@ -408,6 +499,7 @@ public class VRAvatarIK : MonoBehaviour
             StartEmoteClip(clip);
 
         falling = true;
+        defeated = false;
         fallStartTime = Time.time;
         fallStart = transform.position;
         fallEnd = fallStart + transform.rotation * Vector3.forward * fallForward + Vector3.down * fallDepth;
@@ -502,6 +594,7 @@ public class VRAvatarIK : MonoBehaviour
 
         if (falling)
         {
+            SetHandRopeVisible(false);
             UpdateFall();
             return;
         }
@@ -527,12 +620,38 @@ public class VRAvatarIK : MonoBehaviour
             // Full-body animation: stay where the player stands, keep facing the same way.
             transform.SetPositionAndRotation(rootPos, emoteRotation);
             UpdateLegs(rootPos, emoteRotation);
+            if (defeated) ApplyDefeatSlump(emoteRotation);
             head.localScale = hideHead ? Vector3.one * 0.0001f : Vector3.one;
+            SetHandRopeVisible(false);
             return;
         }
 
+        if (sitting && hips != null)
+        {
+            // Sitting on a bench: hips on the seat, facing away from the bench, thighs forward and
+            // knees bent. The upper body still leans to reach the real head, and the arms work as usual.
+            bodyYaw = seatYaw;
+            bodyRotation = Quaternion.Euler(0f, seatYaw, 0f);
+            transform.SetPositionAndRotation(rootPos, bodyRotation);
+            UpdateLegs(rootPos, bodyRotation);
+            // The hips are the parent of the legs, so bending the legs does not move them: move the whole body.
+            transform.position += seatPoint + Vector3.up * (sitHipAboveSeat * scaleFactor) - hips.position;
+            ApplySitBend(bodyRotation);
+            ApplySpineLean(headBonePos);
+            hasPlantedRoot = false; // feet start fresh under the head when standing up
+            jumping = false;
+            bodyLift = 0f;
+        }
+        else
+        {
         // Feet stay planted and follow the head with a lag, so leaning moves the
         // upper body (the spine bends) instead of sliding the whole body like a block.
+        float floor = floorHeight + floorLift; // floorLift is 0 during a round
+        // Walking up steps lifts the head fast, which looks like a jump: no jump detection while on a raised
+        // floor (gazebo, steps) or for half a second after the floor height changed.
+        if (Mathf.Abs(floorLift - lastFloorLift) > 0.002f) floorMovedTime = Time.time;
+        lastFloorLift = floorLift;
+        bool floorChanging = floorLift != 0f || Time.time - floorMovedTime < 0.5f;
         if (!hasPlantedRoot) { plantedRoot = rootPos; hasPlantedRoot = true; }
         float follow = 1f - Mathf.Exp(-feetFollowSpeed * Time.deltaTime);
         plantedRoot.x = Mathf.Lerp(plantedRoot.x, rootPos.x, follow);
@@ -544,33 +663,192 @@ public class VRAvatarIK : MonoBehaviour
         // Never sink below the floor (crouching bends the spine). Only a real jump lifts the body.
         if (floorHeight == 0f)
             plantedRoot.y = rootPos.y; // floor unknown: follow the head as before
-        else if (!detectJumps)
-            plantedRoot.y = Mathf.Max(floorHeight, rootPos.y);
+        else if (!detectJumps || floorChanging || inLobby)
+        {
+            plantedRoot.y = Mathf.Max(floor, rootPos.y);
+            jumping = false;
+            bodyLift = 0f;
+        }
         else
-            plantedRoot.y = floorHeight + UpdateJumpLift(rootPos.y - floorHeight, scaleFactor);
+            plantedRoot.y = floor + UpdateJumpLift(rootPos.y - floor, scaleFactor);
 
         transform.SetPositionAndRotation(plantedRoot, bodyRotation);
         UpdateLegs(plantedRoot, bodyRotation);
         ApplyJumpTuck(bodyRotation, scaleFactor);
         ApplySpineLean(headBonePos);
+        }
 
         // ---- Fingers wrapped around the controller ----
         ApplyFingerGrip();
 
         // ---- Arms ----
-        if (leftHandTarget != null)
+        // While both grips hold the rope, the hands are placed ON the rope (one straight line
+        // from the chest through the point between the controllers), like grabbing a real rope.
+        bool onRope = SnapHandsToRope(out Transform leftT, out Transform rightT);
+
+        if (leftT != null)
             SolveArm(leftUpper, leftLower, leftHand, leftUpperRest, leftLowerRest,
-                     leftHandTarget, true, leftHandExtraRotation, leftHandOffset, leftFingersLocal,
+                     leftT, true, leftHandExtraRotation, leftHandOffset, leftFingersLocal,
                      new Vector3(-elbowHint.x, elbowHint.y, elbowHint.z), bodyRotation);
 
-        if (rightHandTarget != null)
+        if (rightT != null)
             SolveArm(rightUpper, rightLower, rightHand, rightUpperRest, rightLowerRest,
-                     rightHandTarget, false, rightHandExtraRotation, rightHandOffset, rightFingersLocal,
+                     rightT, false, rightHandExtraRotation, rightHandOffset, rightFingersLocal,
                      elbowHint, bodyRotation);
+
+        // ---- Rope through both hands ----
+        if (onRope) DrawRopeInHands();
+        else SetHandRopeVisible(false);
 
         // ---- Head ----
         head.rotation = headTarget.rotation * headOffset;
         head.localScale = hideHead ? Vector3.one * 0.0001f : Vector3.one;
+    }
+
+    // ---------------- Rope held in the hands ----------------
+
+    private Vector3 leftSideLocal, rightSideLocal;  // fist axis of each hand bone (zero = unknown)
+    private Transform snapLeft, snapRight;          // where the hands are drawn while holding the rope
+    private Vector3 ropeFront, ropeBack, ropeToPlayer;
+    private CurvedRopeVisual mainRope;              // the game's rope that ends in these hands
+    private float nextMainRopeSearch;
+
+    /// <summary>
+    /// While BOTH grips are held and the rope is in the hands, put the hands on the rope: one straight
+    /// line from the rope's other end (chest ring) through the point between the two controllers.
+    /// Each hand keeps its distance along the rope (front / back hand) but loses its sideways offset,
+    /// with at least a hand's width between them. Returns the targets the arms should reach for.
+    /// </summary>
+    private bool SnapHandsToRope(out Transform leftT, out Transform rightT)
+    {
+        leftT = leftHandTarget;
+        rightT = rightHandTarget;
+        if (!ropeThroughHands || ropeEnd == null || leftHandTarget == null || rightHandTarget == null ||
+            !leftGripping || !rightGripping)
+            return false;
+
+        Vector3 l = leftHandTarget.position, r = rightHandTarget.position, mid = (l + r) * 0.5f;
+        if ((ropeEnd.position - mid).sqrMagnitude > 0.5f * 0.5f)
+            return false; // the rope is not in the hands (lying on the grass in the lobby)
+        if (!FindFarRopeEnd(out Vector3 far))
+            return false;
+
+        Vector3 d = mid - far; // along the rope, toward the player
+        if (d.sqrMagnitude < 0.04f) return false;
+        d.Normalize();
+
+        float tl = Vector3.Dot(l - mid, d), tr = Vector3.Dot(r - mid, d);
+        const float gap = 0.13f; // a hand's width between the hands
+        if (Mathf.Abs(tl - tr) < gap)
+        {
+            float c = (tl + tr) * 0.5f;
+            bool leftFront = tl <= tr;
+            tl = c + (leftFront ? -gap : gap) * 0.5f;
+            tr = c + (leftFront ? gap : -gap) * 0.5f;
+        }
+
+        if (snapLeft == null) snapLeft = new GameObject(name + " left hand on rope").transform;
+        if (snapRight == null) snapRight = new GameObject(name + " right hand on rope").transform;
+        // Turn each hand so the rope runs through the fist (across the palm, little finger -> thumb)
+        // instead of along the fingers; the rest of the hand's angle stays as close to the controller as possible.
+        Quaternion lq = AlignFistToRope(leftHandTarget.rotation, true, d);
+        Quaternion rq = AlignFistToRope(rightHandTarget.rotation, false, d);
+        snapLeft.SetPositionAndRotation(mid + d * tl, lq);
+        snapRight.SetPositionAndRotation(mid + d * tr, rq);
+
+        ropeFront = mid + d * Mathf.Min(tl, tr);
+        ropeBack = mid + d * Mathf.Max(tl, tr);
+        ropeToPlayer = d;
+        leftT = snapLeft;
+        rightT = snapRight;
+        return true;
+    }
+
+    /// <summary>
+    /// Smallest turn of the target rotation that lines the hand's fist axis up with the rope.
+    /// Uses the same chain SolveArm uses (target * calibration * extra * offset) to find where
+    /// the fist axis points for this target.
+    /// </summary>
+    private Quaternion AlignFistToRope(Quaternion target, bool isLeft, Vector3 ropeDir)
+    {
+        if (!turnHandsOnRope) return target;
+        Vector3 sideLocal = isLeft ? leftSideLocal : rightSideLocal;
+        if (sideLocal.sqrMagnitude < 0.0001f) return target; // no finger/thumb bones: keep as is
+
+        Quaternion chain = CalibrationFor(isLeft) *
+                           Quaternion.Euler(isLeft ? leftHandExtraRotation : rightHandExtraRotation) *
+                           (isLeft ? leftHandOffset : rightHandOffset);
+        Vector3 side = target * (chain * sideLocal);
+        if (side.sqrMagnitude < 0.0001f) return target;
+
+        Vector3 to = Vector3.Dot(side, ropeDir) >= 0f ? ropeDir : -ropeDir; // whichever way is closer
+        return Quaternion.FromToRotation(side, to) * target;
+    }
+
+    /// <summary>The other end of the game rope that ends in these hands (e.g. the chest ring).</summary>
+    private bool FindFarRopeEnd(out Vector3 far)
+    {
+        far = default;
+        if (mainRope == null || (mainRope.handA != ropeEnd && mainRope.handB != ropeEnd))
+        {
+            mainRope = null;
+            if (Time.time < nextMainRopeSearch) return false;
+            nextMainRopeSearch = Time.time + 0.5f;
+            foreach (CurvedRopeVisual rope in FindObjectsByType<CurvedRopeVisual>(FindObjectsSortMode.None))
+                if (rope != handRope && (rope.handA == ropeEnd || rope.handB == ropeEnd)) { mainRope = rope; break; }
+            if (mainRope == null) return false;
+        }
+
+        bool endIsA = mainRope.handA == ropeEnd;
+        Transform other = endIsA ? mainRope.handB : mainRope.handA;
+        if (other != null) { far = other.position; return true; }
+        Transform anchor = endIsA ? mainRope.playerB : mainRope.playerA;
+        if (anchor != null) { far = anchor.position + Vector3.up * mainRope.endHeightOffset; return true; }
+        return false;
+    }
+
+    // Runs after the arms are solved and before the rope visuals, so everything lines up in the same frame:
+    // the game rope arrives in the front hand, continues straight through the back hand, and a tail hangs out.
+    private void DrawRopeInHands()
+    {
+        ropeEnd.position = ropeFront;
+        if (!EnsureHandRope()) return;
+        handRopeFront.position = ropeFront;
+        handRopeTail.position = ropeBack + ropeToPlayer * ropeTailLength;
+        SetHandRopeVisible(true);
+    }
+    private bool EnsureHandRope()
+    {
+        if (handRope != null) return true;
+        if (Time.time < nextRopeMaterialSearch) return false;
+        nextRopeMaterialSearch = Time.time + 0.5f;
+
+        // Same look as the game's ropes (they are built when the scene starts).
+        Material mat = null;
+        foreach (CurvedRopeVisual r in FindObjectsByType<CurvedRopeVisual>(FindObjectsSortMode.None))
+        {
+            MeshRenderer m = r.GetComponent<MeshRenderer>();
+            if (m != null && m.sharedMaterial != null) { mat = m.sharedMaterial; break; }
+        }
+        if (mat == null) return false;
+
+        handRopeFront = new GameObject(name + " rope (front hand)").transform;
+        handRopeTail = new GameObject(name + " rope (tail)").transform;
+        GameObject go = new GameObject(name + " rope in hands");
+        go.AddComponent<MeshFilter>();
+        go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+        handRope = go.AddComponent<CurvedRopeVisual>();
+        handRope.handA = handRopeFront;
+        handRope.handB = handRopeTail;
+        handRope.sagDepth = 0.015f;
+        handRope.radius = 0.025f;
+        return true;
+    }
+
+    private void SetHandRopeVisible(bool visible)
+    {
+        if (handRope != null && handRope.gameObject.activeSelf != visible)
+            handRope.gameObject.SetActive(visible);
     }
 
     // ---------------- Jumping ----------------
@@ -650,6 +928,19 @@ public class VRAvatarIK : MonoBehaviour
         if (rightShin != null) rightShin.rotation = knee * rightShin.rotation;
     }
 
+    /// <summary>Sitting: thighs swing forward, shins hang down.</summary>
+    private void ApplySitBend(Quaternion bodyRotation)
+    {
+        Vector3 right = bodyRotation * Vector3.right;
+        // Same directions as the jump tuck: negative around the body's right axis swings a leg forward.
+        Quaternion hip = Quaternion.AngleAxis(-sitHipBend, right);
+        Quaternion knee = Quaternion.AngleAxis(sitKneeBend, right);
+        if (leftThigh != null) leftThigh.rotation = hip * leftThigh.rotation;
+        if (rightThigh != null) rightThigh.rotation = hip * rightThigh.rotation;
+        if (leftShin != null) leftShin.rotation = knee * leftShin.rotation;
+        if (rightShin != null) rightShin.rotation = knee * rightShin.rotation;
+    }
+
     private void UpdateHeightCalibration()
     {
         if (!matchPlayerHeight || Time.time - spawnTime > calibrationTime)
@@ -704,7 +995,28 @@ public class VRAvatarIK : MonoBehaviour
             hand.position += Vector3.ClampMagnitude(gap, maxHandStretch);
 
         hand.rotation = handRotation;
+
+        // The forearm rolls with the hand, like a real arm. Before, all the turn was at the wrist, which twisted
+        // it like a candy wrapper. Roll the forearm around its own length by part of the hand's twist, then put
+        // the hand back exactly where it was.
+        if (hand.parent == lower)
+        {
+            Quaternion handRest = isLeft ? leftHandRestLocal : rightHandRestLocal;
+            Vector3 axisLocal = lower.InverseTransformPoint(hand.position);
+            if (axisLocal.sqrMagnitude > 0.000001f)
+            {
+                axisLocal.Normalize();
+                Quaternion delta = hand.localRotation * Quaternion.Inverse(handRest); // in the forearm's space
+                if (delta.w < 0f) delta = new Quaternion(-delta.x, -delta.y, -delta.z, -delta.w);
+                Vector3 along = Vector3.Project(new Vector3(delta.x, delta.y, delta.z), axisLocal);
+                float twist = 2f * Mathf.Atan2(Vector3.Dot(along, axisLocal), delta.w) * Mathf.Rad2Deg;
+                lower.rotation = lower.rotation * Quaternion.AngleAxis(twist * ForearmTwistShare, axisLocal);
+                hand.rotation = handRotation;
+            }
+        }
     }
+
+    private const float ForearmTwistShare = 0.6f; // part of the wrist's twist taken by the forearm
 
     private void SetUpFingerMuscles()
     {
@@ -733,13 +1045,19 @@ public class VRAvatarIK : MonoBehaviour
 
         Transform index = animator.GetBoneTransform(bones[0]);
         Transform thumb = animator.GetBoneTransform(thumbBone);
-        if (index == null || thumb == null)
+        if (index == null)
             return;
 
         // Fingers curl around the hand's side-to-side axis (from little finger toward the thumb).
+        // Some characters (03, 04, 09, 10) have no thumb bone: in their T-pose the thumb side points
+        // the way the character faces, so use that instead.
         Vector3 fingersDir = (index.position - hand.position).normalized;
-        Vector3 sideDir = thumb.position - hand.position;
+        Vector3 sideDir = thumb != null ? thumb.position - hand.position : transform.forward;
         sideDir = (sideDir - fingersDir * Vector3.Dot(sideDir, fingersDir)).normalized;
+
+        // The "fist hole" axis (little finger -> thumb) in the hand's own space: a held rope runs along it.
+        Vector3 sideLocal = hand.InverseTransformDirection(sideDir);
+        if (hand == leftHand) leftSideLocal = sideLocal; else rightSideLocal = sideLocal;
 
         for (int i = 0; i < bones.Length; i++)
         {
@@ -756,21 +1074,37 @@ public class VRAvatarIK : MonoBehaviour
         if (fingerCurlDegrees == null)
             return;
 
+        // Relaxed = the animation's own hand (plus "Finger grip", keys 4/5, normally 0). While a grip is
+        // held, that hand closes a bit further around the rope.
+        float relaxed = FingerGrip;
+        float held = Mathf.Min(1f, FingerGrip + GripExtraCurl);
+        float step = Time.deltaTime * 6f;
+        float tl = leftGripping ? held : relaxed, tr = rightGripping ? held : relaxed;
+        leftCurl = leftCurl < 0f ? tl : Mathf.MoveTowards(leftCurl, tl, step);
+        rightCurl = rightCurl < 0f ? tr : Mathf.MoveTowards(rightCurl, tr, step);
+
         // Mirror images: the two hands curl in opposite directions around their side axis.
-        CurlHand(leftFingers, leftFingerRest, leftCurlAxis, GripSign);
-        CurlHand(rightFingers, rightFingerRest, rightCurlAxis, -GripSign);
+        CurlHand(leftFingers, leftFingerRest, leftCurlAxis, GripSign, leftCurl);
+        CurlHand(rightFingers, rightFingerRest, rightCurlAxis, -GripSign, rightCurl);
     }
 
-    private void CurlHand(Transform[] fingers, Quaternion[] rest, Vector3[] axis, float sign)
+    private void CurlHand(Transform[] fingers, Quaternion[] rest, Vector3[] axis, float sign, float amount)
     {
         if (fingers == null)
+            return;
+
+        // Relaxed: leave the fingers exactly as the animation poses them (the natural open hand). Characters
+        // 03, 04, 09 and 10 always looked right because nothing overrode their fingers; now all characters
+        // work that way. The animation sets the fingers again every frame, so the extra curl below is added
+        // on top of it fresh each frame (it never builds up).
+        if (amount <= 0.001f)
             return;
 
         for (int i = 0; i < fingers.Length; i++)
         {
             if (fingers[i] == null) continue;
-            float angle = sign * FingerGrip * fingerCurlDegrees[i];
-            fingers[i].localRotation = rest[i] * Quaternion.AngleAxis(angle, axis[i]);
+            float angle = sign * amount * fingerCurlDegrees[i];
+            fingers[i].localRotation = fingers[i].localRotation * Quaternion.AngleAxis(angle, axis[i]);
         }
     }
 
@@ -806,9 +1140,11 @@ public class VRAvatarIK : MonoBehaviour
         maxEyeHeight = 0f;
     }
 
+    private static readonly bool showCalibrationText = false; // the "Hand calibration ..." line at the bottom of the screen
+
     private void OnGUI()
     {
-        if (!hideHead) return; // local player only
+        if (!hideHead || !showCalibrationText) return; // local player only; text hidden (2026-12-09), keys still work
         GUI.Label(new Rect(10, Screen.height - 30, 700, 25),
             $"Hand calibration  X={HandCalibration.x:0}  Y={HandCalibration.y:0}  Z={HandCalibration.z:0}" +
             "   Finger grip " + FingerGrip.ToString("0.0") +
@@ -820,6 +1156,25 @@ public class VRAvatarIK : MonoBehaviour
     /// A held controller's Z axis runs along the handle (where the thumb rests),
     /// and the fingers/knuckles point along the controller's -Y.
     /// </summary>
+    /// <summary>
+    /// The hand calibration was set on characters 03, 04, 09 and 10, whose hand bone is turned 90 degrees from
+    /// the forearm in their T-pose. In the other characters the hand bone is turned differently (0 to 150
+    /// degrees), which twisted their wrists. Turn those hands so they match; the four reference characters
+    /// (within 15 degrees) are left exactly as they are.
+    /// </summary>
+    private Quaternion HandBoneFix(Transform hand, bool isLeft)
+    {
+        if (animator.avatar == null) return Quaternion.identity;
+        Quaternion reference = Quaternion.Euler(0f, isLeft ? 90f : -90f, 0f);
+        foreach (SkeletonBone sb in animator.avatar.humanDescription.skeleton)
+            if (sb.name == hand.name)
+            {
+                Quaternion fix = Quaternion.Inverse(reference) * sb.rotation;
+                return Quaternion.Angle(fix, Quaternion.identity) < 15f ? Quaternion.identity : fix;
+            }
+        return Quaternion.identity;
+    }
+
     private static Quaternion ComputeHandOffset(Transform hand, Transform index, Transform thumb, out Vector3 fingersLocal)
     {
         fingersLocal = Vector3.up;

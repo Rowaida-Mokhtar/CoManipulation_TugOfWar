@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Unity.Netcode;
 using Unity.XR.CoreUtils;
@@ -30,7 +30,7 @@ public class NetworkAvatarPlayer : NetworkBehaviour
     [Header("Behaviour")]
     [Tooltip("Move the local XR rig to this player's side of the arena on spawn.")]
     public bool placeRigAtSide = true;
-    [Tooltip("Shortcut: press the RIGHT thumbstick in (click it) = teleport straight to your game spot (only before a match).")]
+    [Tooltip("Not used any more (the right-thumbstick click teleport was removed on 2026-12-09).")]
     public bool quickTeleportToSpot = true;
     [Tooltip("Show the local player's own character body/arms (head hidden).")]
     public bool showOwnBody = true;
@@ -50,6 +50,8 @@ public class NetworkAvatarPlayer : NetworkBehaviour
     [Tooltip("The winner's avatar plays one of these at random (e.g. Dance 1, Dance 2).")]
     public AnimationClip[] winnerDanceClips;
     public float danceSeconds = 3f;
+    [Tooltip("Chest games: how long a losing (or timed-out) avatar slumps, head down and shaking.")]
+    public float defeatSeconds = 3f;
     [Tooltip("The other player's avatar waves when you meet (e.g. Greeting).")]
     public AnimationClip greetingClip;
     public float greetingSeconds = 2.5f;
@@ -84,6 +86,13 @@ public class NetworkAvatarPlayer : NetworkBehaviour
     // ---- Holding the rope (owner writes, everyone reads) ----
     private readonly NetworkVariable<bool> holdingRope = new NetworkVariable<bool>(
         false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+    // ---- Grip of each hand, for the study log (bit 0 = left, bit 1 = right; owner writes) ----
+    private readonly NetworkVariable<byte> gripMask = new NetworkVariable<byte>(
+        0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+    public bool GripLeft => (gripMask.Value & 1) != 0;
+    public bool GripRight => (gripMask.Value & 2) != 0;
 
     /// <summary>True when every connected player is holding the rope (and at least one is connected).</summary>
     public static bool AllHoldingRope()
@@ -120,6 +129,18 @@ public class NetworkAvatarPlayer : NetworkBehaviour
     public static IReadOnlyList<NetworkAvatarPlayer> All => players;
     public float PullInput => pullInput.Value;
     public Transform HeadTarget => headTarget;
+
+    /// <summary>The spawned player on the given side, or null (used by the study logger).</summary>
+    public static NetworkAvatarPlayer GetPlayer(bool sideA)
+    {
+        foreach (NetworkAvatarPlayer p in players)
+            if (p != null && p.IsSpawned && p.IsSideA == sideA)
+                return p;
+        return null;
+    }
+
+    /// <summary>Whether this player currently holds their rope (grip pressed, in their circle).</summary>
+    public bool HoldingRope => holdingRope.Value;
 
     /// <summary>Host: current pull input of the player on the given side (0 if none).</summary>
     public static float GetPullInput(bool sideA)
@@ -186,6 +207,38 @@ public class NetworkAvatarPlayer : NetworkBehaviour
 
     private readonly NetworkVariable<PoseData> pose = new NetworkVariable<PoseData>(
         default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+    // ---- Walking around the garden between rounds (owner writes, everyone reads; set by GardenWalking) ----
+    // floorLift: how far above the normal floor this player is standing (e.g. 0.7 in the gazebo); always 0
+    // during a round, so the avatar in the games is exactly as before. sitting / seat / seatYaw: sitting on a bench.
+    public struct WalkState : INetworkSerializable, IEquatable<WalkState>
+    {
+        public float floorLift;
+        public bool sitting;
+        public Vector3 seat;   // middle of the seat top under the sitter
+        public float seatYaw;  // direction the sitter faces (degrees)
+
+        public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter
+        {
+            s.SerializeValue(ref floorLift); s.SerializeValue(ref sitting);
+            s.SerializeValue(ref seat); s.SerializeValue(ref seatYaw);
+        }
+
+        public bool Equals(WalkState o) =>
+            Mathf.Abs(floorLift - o.floorLift) < 0.005f && sitting == o.sitting &&
+            seat == o.seat && Mathf.Approximately(seatYaw, o.seatYaw);
+    }
+
+    private readonly NetworkVariable<WalkState> walkState = new NetworkVariable<WalkState>(
+        default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+    /// <summary>Called on the player's own PC by GardenWalking.</summary>
+    public void SetWalkState(float floorLift, bool sitting, Vector3 seat, float seatYaw)
+    {
+        if (!IsSpawned || !IsOwner) return;
+        WalkState s = new WalkState { floorLift = floorLift, sitting = sitting, seat = seat, seatYaw = seatYaw };
+        if (!walkState.Value.Equals(s)) walkState.Value = s;
+    }
 
     // ---- Chosen look at the mirror (owner writes, everyone reads) ----
     // Character: 255 = the scene's default character for this side; otherwise AvatarCatalog index.
@@ -286,12 +339,21 @@ public class NetworkAvatarPlayer : NetworkBehaviour
         accessoryChoice.OnValueChanged += OnLookChanged;
         NetworkTugOfWar.MatchEnded += OnMatchEnded;
         NetworkTugOfWar.MatchReset += OnMatchReset;
+        CoopChestGame.Finished += OnCoopFinished;
+        TeamRescueGame.Finished += OnCoopFinished; // team result, like the cooperative chest
+        RaceChestGame.Finished += OnRaceFinished;
         tugController = FindAnyObjectByType<TugOfWarController>();
 
         headTarget = new GameObject($"P{OwnerClientId} HeadTarget").transform;
         leftTarget = new GameObject($"P{OwnerClientId} LeftHandTarget").transform;
         rightTarget = new GameObject($"P{OwnerClientId} RightHandTarget").transform;
         ropeEnd = new GameObject($"P{OwnerClientId} RopeEnd").transform;
+        // Keep these when the game switches to another condition scene (the player object stays too).
+        DontDestroyOnLoad(headTarget.gameObject);
+        DontDestroyOnLoad(leftTarget.gameObject);
+        DontDestroyOnLoad(rightTarget.gameObject);
+        DontDestroyOnLoad(ropeEnd.gameObject);
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnUnitySceneLoaded;
 
         if (IsOwner)
         {
@@ -321,10 +383,14 @@ public class NetworkAvatarPlayer : NetworkBehaviour
 
         players.Remove(this);
         if (Local == this) Local = null;
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnUnitySceneLoaded;
         lookChoice.OnValueChanged -= OnLookChanged;
         accessoryChoice.OnValueChanged -= OnLookChanged;
         NetworkTugOfWar.MatchEnded -= OnMatchEnded;
         NetworkTugOfWar.MatchReset -= OnMatchReset;
+        CoopChestGame.Finished -= OnCoopFinished;
+        TeamRescueGame.Finished -= OnCoopFinished;
+        RaceChestGame.Finished -= OnRaceFinished;
         if (activeFade != null && vignette != null) vignette.EndTunnelingVignette(activeFade);
         if (ropeEndRegistered && NetworkTugOfWar.Instance != null)
             NetworkTugOfWar.Instance.SetRopeEnd(IsSideA, null);
@@ -372,6 +438,11 @@ public class NetworkAvatarPlayer : NetworkBehaviour
                                (!InLobby() || GardenLobby.IsOnSpot(IsSideA, localHead.position));
                 if (holdingRope.Value != holding)
                     holdingRope.Value = holding;
+
+                tugController.GetLocalGrips(out bool gl, out bool gr);
+                byte mask = (byte)((gl ? 1 : 0) | (gr ? 2 : 0));
+                if (gripMask.Value != mask)
+                    gripMask.Value = mask;
             }
 
             // Feel the rope: controllers vibrate with the opponent's pull.
@@ -399,6 +470,11 @@ public class NetworkAvatarPlayer : NetworkBehaviour
                 return; // nothing received yet
 
             float t = hasReceivedPose ? 1f - Mathf.Exp(-remoteSmoothing * Time.deltaTime) : 1f;
+            if (!hasReceivedPose)
+            {
+                Debug.Log($"NetworkAvatarPlayer: received first position from player {(IsSideA ? "A" : "B")} - head at {p.headPos}.");
+                if (avatar != null) avatar.SetActive(true); // now we know where they are: show them
+            }
             hasReceivedPose = true;
 
             Follow(headTarget, p.headPos, p.headRot, t);
@@ -406,8 +482,26 @@ public class NetworkAvatarPlayer : NetworkBehaviour
             Follow(rightTarget, p.rightPos, p.rightRot, t);
         }
 
+        // Fingers close around the rope while each grip is held (same on every PC).
+        VRAvatarIK ik = avatarIK != null && avatarIK.gameObject == avatar ? avatarIK : (avatarIK = AvatarIK);
+        if (ik != null)
+        {
+            ik.leftGripping = GripLeft;
+            ik.rightGripping = GripRight;
+
+            // Garden walking (same on every PC): raised floors and sitting on a bench.
+            WalkState w = walkState.Value;
+            ik.floorLift = w.floorLift;
+            ik.inLobby = InLobby(); // no jump detection between rounds (walking up steps looked like jumping)
+            ik.sitting = w.sitting;
+            ik.seatPoint = w.seat;
+            ik.seatYaw = w.seatYaw;
+        }
+
         UpdateRopeEnd();
     }
+
+    private VRAvatarIK avatarIK; // cached; re-read when the avatar is rebuilt
 
     // The rope is held between both hands; attach this player's rope end there.
     private void UpdateRopeEnd()
@@ -456,8 +550,92 @@ public class NetworkAvatarPlayer : NetworkBehaviour
 
     // ---------------- Placing the player on their spot ----------------
 
+    // ---------------- Switching game mode (another condition scene) ----------------
+
+    private bool placeOnSpotAfterSwitch;
+    private float switchTime;
+
+    /// <summary>
+    /// The host switched the game: the old scene (with its XR rig, characters, rope and sign) is gone.
+    /// Re-attach this player to the new scene: body, headset rig, comfort vignette and rope; the owner
+    /// is placed straight on their circle (the character chosen at the start stays the same).
+    /// </summary>
+    private void OnUnitySceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+    {
+        if (ignored || !IsSpawned || mode != UnityEngine.SceneManagement.LoadSceneMode.Single) return;
+
+        tugController = FindAnyObjectByType<TugOfWarController>();
+        ropeEndRegistered = false;                          // register with the new scene's game
+        lastMatchState = NetworkTugOfWar.MatchState.Waiting;
+        avatar = null;                                      // was destroyed with the old scene
+        if (!IsOwner || showOwnBody) CreateAvatar();
+
+        if (IsOwner)
+        {
+            xrOrigin = FindAnyObjectByType<XROrigin>();
+            localHead = null; localLeftController = null; localRightController = null;
+            FindLocalRig();
+            vignette = null; vignetteOn = false; activeFade = null;
+            SetUpVignette();
+            appliedProgress = tugController != null ? tugController.MatchProgress : 0f;
+            rigPlacementPending = false;                    // not the start: go to the circle instead
+            placeOnSpotAfterSwitch = true;
+            switchTime = Time.time;
+            readyForGame = true;
+        }
+        Debug.Log($"NetworkAvatarPlayer: player {(IsSideA ? "A" : "B")} moved to game '{scene.name}'.");
+    }
+
+    /// <summary>Mode podium: ask the host to switch everyone to this game (between rounds only).</summary>
+    public void RequestMode(string sceneName)
+    {
+        if (!IsOwner) return;
+        if (IsServer) GameModes.LoadOnServer(sceneName);
+        else RequestModeServerRpc(sceneName);
+    }
+
+    [ServerRpc]
+    private void RequestModeServerRpc(string sceneName) => GameModes.LoadOnServer(sceneName);
+
+    /// <summary>B / Y button: back to the start (character table and game modes), between rounds only.</summary>
+    public void GoToStart()
+    {
+        if (!IsOwner || !InLobby() || rigPlacementPending) return;
+        Transform start = GardenLobby.Instance != null ? GardenLobby.Instance.SpawnFor(IsSideA) : null;
+        if (start == null) return;
+        readyForGame = false;
+        StartCoroutine(PlaceAtBehindFade(start));
+    }
+
+    private bool backWasDown;
+
+    private static bool IsButtonDown(UnityEngine.XR.XRNode node, UnityEngine.XR.InputFeatureUsage<bool> usage)
+    {
+        UnityEngine.XR.InputDevice device = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(node);
+        return device.isValid && device.TryGetFeatureValue(usage, out bool down) && down;
+    }
+
     private void HandleRigPlacement()
     {
+        // 0) Just switched to another game: straight onto my circle once the headset tracks.
+        // Wait until the NEW scene's camera has picked up the real head position: placing on the very
+        // first frame used the camera's default spot, and when tracking caught up a moment later the
+        // view slid off by the head's offset in the play area (e.g. into a bush).
+        bool cameraTracked = xrOrigin != null && xrOrigin.Camera != null &&
+                             xrOrigin.Camera.transform.localPosition.sqrMagnitude > 0.01f;
+        if (placeOnSpotAfterSwitch && Time.time - switchTime > 0.35f &&
+            ((cameraTracked && IsHeadsetTracking()) || Time.time - switchTime > 3f))
+        {
+            placeOnSpotAfterSwitch = false;
+            PlaceRigAtSide();
+        }
+
+        // B (right) or Y (left) button: back to the start to change character or game.
+        bool backDown = IsButtonDown(UnityEngine.XR.XRNode.RightHand, UnityEngine.XR.CommonUsages.secondaryButton) ||
+                        IsButtonDown(UnityEngine.XR.XRNode.LeftHand, UnityEngine.XR.CommonUsages.secondaryButton);
+        if (backDown && !backWasDown) GoToStart();
+        backWasDown = backDown;
+
         // 1) First placement, once the headset is tracking (or after 5 s without a headset).
         if (rigPlacementPending && (IsHeadsetTracking() || Time.time - spawnTime > 5f))
         {
@@ -472,8 +650,11 @@ public class NetworkAvatarPlayer : NetworkBehaviour
         if (match != null)
         {
             NetworkTugOfWar.MatchState state = match.State;
+            // Only if this player is NOT already in their circle: a countdown normally starts while both
+            // stand in their circles, and re-placing them there anyway caused a blink (felt like lag).
             if (placeRigAtSide && state == NetworkTugOfWar.MatchState.Countdown &&
-                lastMatchState != NetworkTugOfWar.MatchState.Countdown)
+                lastMatchState != NetworkTugOfWar.MatchState.Countdown &&
+                (localHead == null || !GardenLobby.IsOnSpot(IsSideA, localHead.position)))
                 PlaceRigAtSide();
             lastMatchState = state;
         }
@@ -482,21 +663,77 @@ public class NetworkAvatarPlayer : NetworkBehaviour
         if (Input.GetKeyDown(KeyCode.R))
             PlaceRigAtSide();
 
-        // 4) Player shortcut: right thumbstick pressed in = teleport to my spot (before a match only).
-        bool stickDown = IsStickClicked(UnityEngine.XR.XRNode.RightHand);
-        bool waiting = match == null || match.State == NetworkTugOfWar.MatchState.Waiting;
-        if (quickTeleportToSpot && stickDown && !stickWasDown && waiting && !rigPlacementPending)
-            StartCoroutine(TeleportToSpotBehindFade());
-        stickWasDown = stickDown;
+        // 4) (Removed 2026-12-09) Clicking the right thumbstick used to teleport you. Pushing the stick to turn
+        //    often clicks it by accident, so there is no stick-click teleport any more: walk with the left stick.
+
+        // 5) Headset handed over / tracking reset: a Quest that is taken off and put on again can
+        //    move its tracking origin by metres, which drops the player somewhere else (even into the
+        //    pond). Put them back on their spot when the headset is put on again, or when the view
+        //    jumps by more than a metre in one frame.
+        if (replaceAfterHeadsetReset && !rigPlacementPending && Time.time - lastAutoReplace > 2f)
+        {
+            bool onHead = IsHeadsetWorn();
+            bool putOn = onHead && !wasOnHead && Time.time - spawnTime > 1f;
+            wasOnHead = onHead;
+
+            bool jumped = false;
+            if (xrOrigin != null && xrOrigin.Camera != null)
+            {
+                Vector3 local = xrOrigin.Camera.transform.localPosition; // tracking space, not moved by the game
+                jumped = hasLastTrackedHead && (local - lastTrackedHead).sqrMagnitude > 1f;
+                lastTrackedHead = local;
+                hasLastTrackedHead = true;
+            }
+
+            if (putOn || jumped)
+            {
+                lastAutoReplace = Time.time;
+                // Still choosing a character (never left the start): back to the start, else to my circle.
+                Transform lodge = !readyForGame && GardenLobby.Instance != null ? GardenLobby.Instance.SpawnFor(IsSideA) : null;
+                Debug.Log($"NetworkAvatarPlayer: {(putOn ? "headset put on" : "tracking jumped")} - back to " +
+                          (lodge != null ? "the start" : "my spot") + ".");
+                StartCoroutine(lodge != null ? PlaceAtBehindFade(lodge) : TeleportToSpotBehindFade());
+            }
+        }
     }
 
-    private bool stickWasDown;
+    /// <summary>
+    /// True once the player has gone to their circle (READY sign, thumbstick, or a match start).
+    /// Before that they are still at the start (the character table by the gate).
+    /// </summary>
+    private bool readyForGame;
 
-    private static bool IsStickClicked(UnityEngine.XR.XRNode node)
+    /// <summary>READY sign at the character table: teleport to my circle by the pond (before a match only).</summary>
+    public void GoToMySpot()
     {
-        UnityEngine.XR.InputDevice device = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(node);
-        return device.isValid &&
-               device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxisClick, out bool down) && down;
+        if (!IsOwner || !InLobby() || rigPlacementPending) return;
+        StartCoroutine(TeleportToSpotBehindFade());
+    }
+
+    private System.Collections.IEnumerator PlaceAtBehindFade(Transform spot)
+    {
+        StartFade(blink);
+        yield return new WaitForSeconds(0.3f);
+        PlaceRigAt(spot);
+        yield return new WaitForSeconds(0.2f);
+        EndFade();
+    }
+
+    [Tooltip("Put the player back on their spot when the headset is put on again or its tracking resets " +
+             "(e.g. when the headset is handed to the next participant).")]
+    public bool replaceAfterHeadsetReset = true;
+
+    private bool wasOnHead = true;
+    private bool hasLastTrackedHead;
+    private Vector3 lastTrackedHead;
+    private float lastAutoReplace = -10f;
+
+    /// <summary>True while the headset's proximity sensor says it is on someone's head (true if unknown).</summary>
+    private static bool IsHeadsetWorn()
+    {
+        UnityEngine.XR.InputDevice head = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.Head);
+        if (!head.isValid) return false;
+        return !head.TryGetFeatureValue(UnityEngine.XR.CommonUsages.userPresence, out bool present) || present;
     }
 
     private System.Collections.IEnumerator TeleportToSpotBehindFade()
@@ -539,11 +776,83 @@ public class NetworkAvatarPlayer : NetworkBehaviour
             else if (winnerDanceClips != null && winnerDanceClips.Length > 0)
                 ik.PlayEmote(winnerDanceClips[UnityEngine.Random.Range(0, winnerDanceClips.Length)], danceSeconds);
         }
-        else if (iLost && underwaterFade)
+        else if (iLost)
         {
-            // Your own view: sink into blue water.
-            StartFade(underwater);
+            // Your own view: tip forward into the pond and sink into blue water.
+            if (fallIntoPondView)
+                StartCoroutine(FallIntoPond());
+            if (underwaterFade)
+                StartFade(underwater);
         }
+    }
+
+    [Tooltip("When you lose, your own (headset) view tips forward into the pond and sinks under the water " +
+             "while it fades to blue. Off = only the blue fade, no movement.")]
+    public bool fallIntoPondView = true;
+
+    /// <summary>
+    /// Moves YOUR view (the XR rig) into the pond: forward to just past the water's edge, then down
+    /// under the surface, in about one second. The blue fade covers most of it; the respawn puts you
+    /// back on your spot at the right height.
+    /// </summary>
+    private System.Collections.IEnumerator FallIntoPond()
+    {
+        if (xrOrigin == null || tugController == null) yield break;
+        Transform rig = xrOrigin.Origin.transform;
+
+        // Toward the pond for my side = toward the other player (the way I was being pulled).
+        Vector3 toPond = IsSideA ? tugController.PullAxis : -tugController.PullAxis;
+        toPond.y = 0f;
+        if (toPond.sqrMagnitude < 0.0001f) yield break;
+        toPond.Normalize();
+
+        // How far until I am over the water (0 if I am already in it), plus a step into it.
+        float forward = 0.8f;
+        BoxCollider pond = tugController.pondLossZone;
+        if (pond != null)
+        {
+            Bounds b = pond.bounds;
+            Vector3 eye = xrOrigin.Camera.transform.position;
+            Vector3 flat = new Vector3(eye.x, b.center.y, eye.z);
+            if (!b.Contains(flat) && b.IntersectRay(new Ray(flat, toPond), out float d))
+                forward = Mathf.Min(d + 0.7f, 4f);
+        }
+
+        Vector3 start = rig.position;
+        Vector3 over = start + toPond * forward;
+        Vector3 under = over + Vector3.down * 1.2f;
+        const float tipTime = 0.45f, sinkTime = 0.55f;
+
+        for (float t = 0f; t < 1f; t += Time.deltaTime / tipTime)
+        {
+            rig.position = Vector3.Lerp(start, over, Mathf.SmoothStep(0f, 1f, t)) + Vector3.down * (0.25f * t * t);
+            yield return null;
+        }
+        Vector3 sinkFrom = rig.position;
+        for (float t = 0f; t < 1f; t += Time.deltaTime / sinkTime)
+        {
+            rig.position = Vector3.Lerp(sinkFrom, under, Mathf.SmoothStep(0f, 1f, t));
+            yield return null;
+        }
+        rig.position = under;
+    }
+
+    // Chest games: nobody falls in. What THIS PC sees of the other player: dance or slump.
+    private void OnCoopFinished(bool landed) => React(won: landed);              // one team result
+    private void OnRaceFinished(int winnerSide)
+    {
+        if (winnerSide != 0) React(won: (winnerSide == 1) == IsSideA);            // a draw: no reaction
+    }
+
+    private void React(bool won)
+    {
+        if (IsOwner) return; // your own body always follows you
+        VRAvatarIK ik = AvatarIK;
+        if (ik == null) return;
+        if (won && winnerDanceClips != null && winnerDanceClips.Length > 0)
+            ik.PlayEmote(winnerDanceClips[UnityEngine.Random.Range(0, winnerDanceClips.Length)], danceSeconds);
+        else if (!won)
+            ik.PlayDefeat(idleClip, defeatSeconds);
     }
 
     private void OnMatchReset()
@@ -612,8 +921,10 @@ public class NetworkAvatarPlayer : NetworkBehaviour
     /// </summary>
     private float GetRopeTugAmount()
     {
-        float opponentPull = GetPullInput(sideA: !IsSideA);
-        return Mathf.Clamp01(opponentPull / Mathf.Max(hapticFullPull, 0.01f));
+        // Race (no shared object): you only feel your OWN rope - there is no partner to feel.
+        bool ownRopeOnly = PondChestGame.Instance is RaceChestGame || PondChestGame.Instance is TeamRescueGame;
+        float pull = GetPullInput(sideA: ownRopeOnly ? IsSideA : !IsSideA);
+        return Mathf.Clamp01(pull / Mathf.Max(hapticFullPull, 0.01f));
     }
 
     private void UpdateRopeHaptics()
@@ -699,6 +1010,10 @@ public class NetworkAvatarPlayer : NetworkBehaviour
 
     private void FindLocalRig()
     {
+        // The head = the XR rig's own camera. (Camera.main can return another camera in the scene
+        // that does not move; then this player's head was sent from the wrong place.)
+        if (localHead == null && xrOrigin != null && xrOrigin.Camera != null)
+            localHead = xrOrigin.Camera.transform;
         if (localHead == null && Camera.main != null)
             localHead = Camera.main.transform;
 
@@ -761,8 +1076,12 @@ public class NetworkAvatarPlayer : NetworkBehaviour
             Debug.LogWarning("NetworkAvatarPlayer: could not place XR rig (missing XR Origin or PlayerA/PlayerB).");
             return;
         }
+        readyForGame = true; // on my circle: left the start
 
-        Vector3 facing = otherSide.position - mySide.position;
+        // Tug-of-war: face the opponent. Pond games: both face the pond.
+        Vector3 facing = PondChestGame.Instance != null
+            ? PondChestGame.Instance.Forward
+            : otherSide.position - mySide.position;
         facing.y = 0f;
         if (facing.sqrMagnitude > 0.0001f)
             origin.MatchOriginUpCameraForward(Vector3.up, facing.normalized);
@@ -846,6 +1165,10 @@ public class NetworkAvatarPlayer : NetworkBehaviour
         avatar.transform.SetParent(null, true); // switches it on
         Destroy(holder);
         AddAccessory(ik);
+
+        // The OTHER player's body stays hidden until their first real position arrives; otherwise it
+        // was drawn at the world's centre point for a moment (which is in the pond).
+        if (!IsOwner && !hasReceivedPose) avatar.SetActive(false);
     }
 
     private void AddAccessory(VRAvatarIK ik)

@@ -5,8 +5,8 @@ using UnityEngine;
 
 /// <summary>
 /// Menu: Tug Of War > Set Up Garden Lobby.
-/// Places Spawn A / Spawn B just inside the garden gate (on the stone path) and the
-/// mirror on the open grass beside the path, fills the Avatar Catalog with the
+/// Places Spawn A / Spawn B just inside the garden gate (on the stone path; the character
+/// table stands beside them), fills the Avatar Catalog with the
 /// 10 Hodaart characters and connects everything. Positions were measured from garden.glb.
 /// Safe to run again: it just moves the objects back to these spots.
 /// </summary>
@@ -27,13 +27,11 @@ public static class SetUpGardenLobby
         GameObject manager = controller.gameObject;
 
         // Gate spawns: on the stone path just inside the gate, facing into the garden.
-        Transform spawnA = Place("Spawn A", new Vector3(-6.6f, Grass, 14.8f), 170f);
-        Transform spawnB = Place("Spawn B", new Vector3(-6.4f, Grass, 13.6f), 170f);
+        Transform spawnA = Place("Spawn A", new Vector3(-15.8f, Grass, 15.2f), 170f);
+        Transform spawnB = Place("Spawn B", new Vector3(-15.2f, Grass, 13.8f), 170f);
 
-        // Mirror: open grass to the left of the path (as you walk in), facing the path.
-        Transform mirror = Place("Mirror", new Vector3(-10.5f, Grass, 11.2f), 90f);
-        if (mirror.GetComponent<MirrorStation>() == null)
-            Undo.AddComponent<MirrorStation>(mirror.gameObject);
+        // Character choice happens at a table beside the gate (CharacterStation, added by GardenLobby);
+        // the old mirror board is no longer placed.
 
         // Lobby on the manager, with the two spawns.
         GardenLobby lobby = manager.GetComponent<GardenLobby>();
@@ -58,11 +56,11 @@ public static class SetUpGardenLobby
         EditorUtility.SetDirty(lobby);
         EditorUtility.SetDirty(catalog);
         EditorSceneManager.MarkSceneDirty(manager.scene);
-        Selection.activeGameObject = mirror.gameObject;
+        Selection.activeGameObject = spawnA.gameObject;
         SceneView.lastActiveSceneView?.FrameSelected();
 
         EditorUtility.DisplayDialog("Set Up Garden Lobby",
-            $"Done!\n\n- Spawn A and Spawn B are just inside the gate.\n- The mirror is beside the path.\n" +
+            $"Done!\n\n- Spawn A and Spawn B are just inside the gate, facing the character table.\n" +
             $"- {found} of 10 characters added.\n\nPress Ctrl+S to save the scene.", "OK");
     }
 
